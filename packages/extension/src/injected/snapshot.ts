@@ -12,9 +12,10 @@ export function snapshotPage(scopeRef?: string): string | null {
   document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
   // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
   const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary:first-of-type)');
+  // visibility: hidden keeps the box (closed DaisyUI modals stay full-size), so it is checked after the cheap size test.
   const visible = (el: Element) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && !collapsed(el);
+    return r.width > 0 && r.height > 0 && !collapsed(el) && !['hidden', 'collapse'].includes(getComputedStyle(el).visibility);
   };
   const esc = (s: string) => s.replace(/\s+/g, ' ').trim();
   const controlRoles = /^(button|link|checkbox|radio|switch|tab|menuitem|menuitemcheckbox|menuitemradio|option|textbox|searchbox|combobox|slider|spinbutton)$/;

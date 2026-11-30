@@ -45,6 +45,10 @@ describe('snapshot refs and actions', () => {
     document.querySelectorAll('details')[1]!.setAttribute('open', '');
     expect(snapshotPage()!).toContain('table: Grades [3] summary "Notes" (open) Caption secret');
   });
+  it('skips elements hidden with visibility, like closed DaisyUI modals', () => {
+    document.body.innerHTML = '<button>Open</button><dialog style="visibility: hidden"><h3>Send template</h3><button>Send</button></dialog>';
+    expect(snapshotPage()!).toBe('[1] button "Open"');
+  });
   it('refs named tabindex widgets and labels checkbox inputs', () => {
     document.body.innerHTML = '<div tabindex="0" aria-label="Widget"></div><label><input type="checkbox"> Accept terms</label>';
     expect(snapshotPage()!).toBe('[1] div "Widget"\n[2] checkbox "Accept terms"');
