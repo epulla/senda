@@ -12,7 +12,7 @@ export default async function click(p: { ref: string; tabId?: number }) {
   const host = new URL(url).host;
   const [{ result: label = '' } = {}] = await frame.exec({
     func: (ref: string) => {
-      const { el: e } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+      const { el: e } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
       return [e?.textContent, e?.getAttribute('aria-label'), (e as HTMLInputElement)?.value, e?.getAttribute('title')]
         .filter(Boolean)
         .join(' ');

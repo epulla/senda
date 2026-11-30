@@ -11,9 +11,14 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
   const scope =
     scopeRef == null
       ? document.body
-      : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(scopeRef)}"]`) }) as FoundRef).el;
+      : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: null }) as FoundRef).el;
   if (!scope) return null;
   const scoped = scopeRef != null;
+  // Which element each issued ref means lives here, in Senda's isolated world; the data-senda-ref attribute is only a label
+  // the page could copy, so lookups never trust it.
+  type Issued = { byRef: Map<string, Element>; byEl: WeakMap<Element, string>; keys: Map<string, string>; moved: Set<string> };
+  const fresh = (): Issued => ({ byRef: new Map(), byEl: new WeakMap(), keys: new Map(), moved: new Set() });
+  const issued: Issued = scoped ? ((globalThis as any).__sendaIssued ??= fresh()) : ((globalThis as any).__sendaIssued = fresh());
   if (!scoped) document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
   // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
   const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary:first-of-type)');
@@ -39,9 +44,13 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
     .forEach((el) => {
       // Upload fields are often hidden behind a button; they still get a ref for browser_upload.
       if ((visible(el) && wantsRef(el)) || el.matches('input[type=file]')) {
-        const issued = scoped ? Number(el.getAttribute('data-senda-ref')) : 0;
-        const ref = issued || ++n;
-        if (!issued) el.setAttribute('data-senda-ref', String(ref));
+        const had = issued.byEl.get(el);
+        const ref = had && issued.byRef.get(had) === el ? Number(had) : ++n;
+        if (String(ref) !== had) {
+          el.setAttribute('data-senda-ref', String(ref));
+          issued.byRef.set(String(ref), el);
+          issued.byEl.set(el, String(ref));
+        }
         refs.set(el, ref);
       }
     });
@@ -115,21 +124,26 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
   // A ref lost to a re-render (React swapping nodes) resolves to the one unreferenced visible element with the same tag, role and name
   // as at snapshot time.
   const keyOf = (el: Element) => `${el.localName}|${roleOf(el)}|${nameOf(el)}`;
-  const keys = new Map([...refs].map(([el, ref]) => [String(ref), keyOf(el)]));
-  const moved = new Set<string>();
+  for (const [el, ref] of refs) if (!issued.keys.has(String(ref))) issued.keys.set(String(ref), keyOf(el));
+  const { byRef, byEl, keys, moved } = issued;
   (globalThis as any).__sendaFindRef = (ref: string): FoundRef => {
-    const el = document.querySelector<HTMLElement>(`[data-senda-ref="${CSS.escape(ref)}"]`);
-    if (el) return moved.has(ref) ? { el, reResolved: true } : { el };
+    const el = byRef.get(ref) as HTMLElement | undefined;
+    if (el?.isConnected) return moved.has(ref) ? { el, reResolved: true } : { el };
     const key = keys.get(ref);
+    const free = (c: Element) => {
+      const own = byEl.get(c);
+      return !own || !byRef.get(own)?.isConnected || byRef.get(own) !== c;
+    };
     const matches = key
-      ? [...document.querySelectorAll<HTMLElement>(candidates)].filter(
-          (c) => !c.hasAttribute('data-senda-ref') && visible(c) && wantsRef(c) && keyOf(c) === key,
-        )
+      ? [...document.querySelectorAll<HTMLElement>(candidates)].filter((c) => free(c) && visible(c) && wantsRef(c) && keyOf(c) === key)
       : [];
     if (matches.length !== 1) return { el: null };
-    matches[0]!.setAttribute('data-senda-ref', ref);
+    const match = matches[0]!;
+    match.setAttribute('data-senda-ref', ref);
+    byRef.set(ref, match);
+    byEl.set(match, ref);
     moved.add(ref);
-    return { el: matches[0]!, reResolved: true };
+    return { el: match, reResolved: true };
   };
   const control = (el: Element) => {
     const ref = refs.get(el);

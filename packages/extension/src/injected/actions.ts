@@ -5,14 +5,14 @@ import type { FoundRef } from './snapshot';
 // serialize to "null", so "null" never counts as the same site.
 export function clickRef(ref: string, origin?: string): { reResolved?: true } | 'ORIGIN_CHANGED' | null {
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
-  const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+  const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return null;
   (globalThis as any).__sendaInput.markAction(el);
   (globalThis as any).__sendaInput.realClick(el);
   return reResolved ? { reResolved } : {};
 }
 export function probeKeyTarget(marker: string, ref?: string) {
-  const { el: referenced, reResolved } = ref ? ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef : { el: undefined, reResolved: undefined };
+  const { el: referenced, reResolved } = ref ? ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef : { el: undefined, reResolved: undefined };
   if (ref && !referenced) return { missing: true, focusFailed: false, label: '', formField: false };
   referenced?.focus();
   const active = document.activeElement as HTMLElement;
@@ -82,7 +82,7 @@ export async function typeRef(
   origin?: string,
 ): Promise<{ ok: boolean; value?: string; selected?: string[]; error?: string; detached?: true; reResolved?: true } | 'ORIGIN_CHANGED'> {
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
-  const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+  const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return { ok: false };
   const input = (globalThis as any).__sendaInput;
   // A submit is watched on the form's submit button, which is what pages turn into a spinner.
@@ -123,7 +123,7 @@ export function scrollPage(dx = 0, dy = 600, ref?: string): { reResolved?: true 
     window.scrollBy(dx, dy);
     return {};
   }
-  const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+  const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return null;
   el.scrollIntoView({ block: 'center' });
   return reResolved ? { reResolved } : {};
@@ -133,7 +133,7 @@ type Upload = { input: HTMLInputElement; parts: Blob[][] };
 // The file input a ref stands for: the input itself, or the button/label/area that opens it (label target, aria-controls,
 // the one file input inside it, or the one in its form, else in its parent). Remembers it under token for attachFiles.
 export function probeFileInput(ref: string, token: string): { error: 'missing' | 'none' | 'ambiguous' | 'disabled' } | { multiple: boolean } {
-  const { el } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+  const { el } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return { error: 'missing' };
   const isFile = (node: Element | null | undefined): node is HTMLInputElement => node instanceof HTMLInputElement && node.type === 'file';
   const byId = (id: string | null) => (id ? document.getElementById(id) : null);

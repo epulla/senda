@@ -127,12 +127,16 @@ export async function requestApproval(card: Omit<ApprovalCard, 'id' | 'created_a
     await approvalsItem.setValue(current);
   }
 }
-export async function noteExternal(host: string, text: string) {
-  await taintItem.setValue(host);
-  if (!looksLikeInjection(text)) return;
-  await suspectItem.setValue(host);
-  await logActivity('injection', (await bgText()).activity.injection(host));
+// Remembers what the AI just read: every site it came from (named on approval cards) and which one, if any, looked like an injection.
+export async function noteReads(parts: Array<{ host: string; text: string }>) {
+  await taintItem.setValue([...new Set(parts.map((part) => part.host))].join(', '));
+  for (const part of parts) {
+    if (!looksLikeInjection(part.text)) continue;
+    await suspectItem.setValue(part.host);
+    await logActivity('injection', (await bgText()).activity.injection(part.host));
+  }
 }
+export const noteExternal = (host: string, text: string) => noteReads([{ host, text }]);
 // Under "Never ask" only suspected injections count; every other mode treats anything read as a risk.
 export async function riskSource(askBefore: string): Promise<string | null> {
   return askBefore === 'never' ? suspectItem.getValue() : taintItem.getValue();

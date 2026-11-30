@@ -122,6 +122,18 @@ describe('snapshot refs and actions', () => {
     expect(snapshotPage('2')).toBe('[2] ul "Tasks"\nli: One\nli: Two [3] button "Edit"');
     expect(snapshotPage('99')).toBeNull();
   });
+  it('ignores ref labels the page copies or forges, also in a later scoped read', () => {
+    document.body.innerHTML = '<ul aria-label="Tasks"><li><button>Edit</button></li></ul>';
+    expect(snapshotPage()!).toContain('[2] button "Edit"');
+    const edit = document.querySelector('button')!;
+    const forged = Object.assign(document.createElement('button'), { textContent: 'Delete' });
+    forged.setAttribute('data-senda-ref', '2');
+    document.querySelector('li')!.prepend(forged);
+    expect((globalThis as any).__sendaFindRef('2').el).toBe(edit);
+    expect(snapshotPage('1')).toBe('[1] ul "Tasks"\n[3] button "Delete"\n[2] button "Edit"');
+    expect((globalThis as any).__sendaFindRef('2').el).toBe(edit);
+    expect((globalThis as any).__sendaFindRef('3').el).toBe(forged);
+  });
   it('masks sensitive fields for screenshots and restores them', async () => {
     document.body.innerHTML =
       '<input type="password"><input autocomplete="cc-number"><input autocomplete="one-time-code"><input name="otp_code"><input name="q">';

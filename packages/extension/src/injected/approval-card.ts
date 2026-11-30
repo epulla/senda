@@ -72,7 +72,7 @@ export function showApprovalCard(card: PageCard, t: PageCardText): void {
   box.append(row, button(t.openPanel, 'link', { type: 'senda:open-panel' }));
   root.append(style);
   const target = card.ref
-    ? (((globalThis as any).__sendaFindRef?.(card.ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(card.ref)}"]`) }) as FoundRef).el
+    ? (((globalThis as any).__sendaFindRef?.(card.ref) ?? { el: null }) as FoundRef).el
     : null;
   const hl = el('div', 'hl');
   if (target) root.append(hl);

@@ -46,13 +46,11 @@ export async function resolveRef(
   // A sandboxed (opaque) frame has no site to approve or match against settings, so Senda does not act in it.
   if (frame.origin === 'null')
     throw new CommandError(ErrorCode.DENIED_BY_USER, `Ref ${ref} is in a sandboxed frame whose site Senda can't verify; ask the user to do this step.`);
+  // Only a document id pins the exact page; a frame id can hold another page by the time a script runs (Firefox has no document ids).
+  if (!frame.documentId)
+    throw new CommandError(ErrorCode.UNSUPPORTED_IN_BROWSER, `Ref ${ref} is inside a frame, and this browser can't pin a frame's page; ask the user to do this step.`);
   const target = frameTarget(tabId, frame);
   const stale = () => new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} is in a frame that reloaded or closed; take a new snapshot.`);
-  // Without a document id (Firefox) the frame id may now hold another page: confirm its site before anything runs there.
-  if (!frame.documentId) {
-    const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => self.origin }).catch(() => []);
-    if (result !== frame.origin) throw stale();
-  }
   return {
     url: frame.url,
     frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
