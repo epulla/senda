@@ -1,6 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { typeRef } from '../../injected/actions';
-import { CommandError, refNotFound, target } from './shared';
+import { assertSameTarget, CommandError, refNotFound, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -27,7 +27,7 @@ export async function fill(ref: string, text: string | string[], submit: boolean
     askBefore: settings.askBefore,
     tainted: !!taint,
   }, strings.approval);
-  if (reason)
+  if (reason) {
     await requestApproval({
       kind: 'generic',
       summary: selectOnly ? strings.approval.selectSummary(host) : strings.approval.typeSummary(host, submit),
@@ -39,6 +39,8 @@ export async function fill(ref: string, text: string | string[], submit: boolean
       source: taint || undefined,
       allowAlways: true,
     });
+    await assertSameTarget(tabId, url);
+  }
   await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
   const [{ result } = {}] = await browser.scripting.executeScript({
     target: { tabId },

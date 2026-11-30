@@ -1,6 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { pressKeyRef, probeKeyTarget } from '../../injected/actions';
-import { CommandError, refNotFound, target } from './shared';
+import { assertSameTarget, CommandError, refNotFound, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -65,6 +65,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         });
         throw error;
       }
+      await assertSameTarget(tabId, url);
     }
   }
   await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });

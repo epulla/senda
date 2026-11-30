@@ -1,6 +1,6 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
-import { refNotFound, target } from './shared';
+import { assertSameTarget, refNotFound, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -33,7 +33,7 @@ export default async function click(p: { ref: string; tabId?: number }) {
     askBefore: settings.askBefore,
     tainted: !!taint,
   }, text.approval);
-  if (reason)
+  if (reason) {
     await requestApproval({
       kind: 'generic',
       summary: text.approval.clickSummary(label || text.approval.element, host),
@@ -45,6 +45,8 @@ export default async function click(p: { ref: string; tabId?: number }) {
       source: taint || undefined,
       allowAlways: true,
     });
+    await assertSameTarget(tabId, url);
+  }
   await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
   const [{ result } = {}] = await browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref] });
   if (!result) throw refNotFound(p.ref);
