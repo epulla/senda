@@ -216,8 +216,13 @@ export function snapshotPage(scopeRef?: string): string | null {
     // render normally.
     if (!visible(el)) {
       const style = getComputedStyle(el);
-      // An element with no layout box (display: none, closed <details> content) has no client rects.
-      const unclipped = style.overflowX === 'visible' && style.overflowY === 'visible' && el.getClientRects().length > 0;
+      // Needs a layout box (none under display: none) and must not hide or skip its own content.
+      const unclipped =
+        style.overflowX === 'visible' &&
+        style.overflowY === 'visible' &&
+        style.visibility === 'visible' &&
+        style.contentVisibility !== 'hidden' &&
+        el.getClientRects().length > 0;
       return void ((style.display === 'contents' || unclipped) && walk(el, label, inline));
     }
     if (tag === 'label' && el.querySelector('input[type=checkbox],input[type=radio]')) {

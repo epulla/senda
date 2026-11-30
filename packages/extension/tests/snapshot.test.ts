@@ -141,14 +141,18 @@ describe('snapshot refs and actions', () => {
       'p: Inside form\n[1] combobox "City"\n[2] input "City search"\n[3] button "Open"\n[4] table:\nrow: [5] button "Edit row" | Ana',
     );
   });
-  it('walks unclipped 0-size wrappers but not clipped ones', () => {
+  it('walks unclipped 0-size wrappers but not clipped or hidden ones', () => {
     document.body.innerHTML =
       '<div id="mount" style="height: 0"><h1>Chats</h1><button>New chat</button></div>' +
-      '<div id="clip" style="height: 0; overflow: hidden"><p>Collapsed</p></div>';
-    for (const id of ['mount', 'clip']) document.getElementById(id)!.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
+      '<div id="clip" style="height: 0; overflow: hidden"><p>Collapsed</p></div>' +
+      '<div id="hide" style="height: 0; visibility: hidden"><p>Hidden</p></div>';
+    for (const id of ['mount', 'clip', 'hide']) document.getElementById(id)!.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
     // happy-dom computes no overflow and no visibility, so stand in for the browser.
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
-      (el) => ({ display: 'block', overflowX: (el as HTMLElement).style.overflow || 'visible', overflowY: (el as HTMLElement).style.overflow || 'visible' }) as CSSStyleDeclaration,
+      (el) => {
+        const { overflow, visibility } = (el as HTMLElement).style;
+        return { display: 'block', overflowX: overflow || 'visible', overflowY: overflow || 'visible', visibility: visibility || 'visible' } as CSSStyleDeclaration;
+      },
     );
     vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
     expect(snapshotPage()!).toBe('h1: Chats\n[1] button "New chat"');

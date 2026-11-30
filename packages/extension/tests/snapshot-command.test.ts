@@ -42,6 +42,36 @@ it('says the page blocks snapshots when its text is unreachable or the page scri
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringMatching(/^page blocks snapshots: Senda's page script returned nothing/) });
 });
 
+it('reads the new page when it loads while checking for painted text', async () => {
+  const calls = page({ settleDom: [async () => false], snapshotPage: [async () => '', async () => 'text: Dashboard'], showsText: [gone, async () => true] });
+  const snapshot = await load();
+  const result = await snapshot({ tabId: 5 });
+  expect(result).toMatchObject({ snapshot: expect.stringContaining('Dashboard') });
+  expect(result).not.toHaveProperty('note');
+  expect(calls).toEqual(['settleDom', 'snapshotPage', 'showsText', 'settleDom', 'snapshotPage']);
+});
+
+it('keeps the 8 s cap when the painted-text check never answers', async () => {
+  vi.useFakeTimers();
+  page({ settleDom: [async () => false], snapshotPage: [async () => ''], showsText: [() => new Promise(() => {})] });
+  const snapshot = await load();
+  let done: unknown;
+  snapshot({ tabId: 5 }).then((r) => (done = r));
+  await vi.advanceTimersByTimeAsync(8100);
+  expect(done).toMatchObject({ note: expect.stringContaining('may still be loading') });
+});
+
+it('says the page blocks snapshots when the browser refuses to inject, and passes other errors on', async () => {
+  const steps = { settleDom: [() => Promise.reject(new Error('Cannot access contents of url "https://x.test/".'))] };
+  page(steps);
+  const snapshot = await load();
+  expect(await snapshot({ tabId: 5 })).toMatchObject({
+    note: 'page blocks snapshots: the browser does not let extensions read this page (Cannot access contents of url "https://x.test/".)',
+  });
+  steps.settleDom = [() => Promise.reject(new Error('boom'))];
+  await expect(snapshot({ tabId: 5 })).rejects.toThrow('boom');
+});
+
 it('settles the new page again when the frame goes away while reading', async () => {
   const calls = page({ settleDom: [async () => false], snapshotPage: [gone, async () => 'text: Dashboard'] });
   const snapshot = await load();
