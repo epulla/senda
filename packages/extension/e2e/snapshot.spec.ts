@@ -133,3 +133,16 @@ test('snapshot waits while an already-loaded page changes only attributes', asyn
   await page.evaluate(() => (window as any).startReveal());
   expect(await read(mcp)).toContain('row: 1 | Shown Ana');
 });
+
+test('snapshot reads an app that mounts into 0-height wrappers, like WhatsApp Web', async ({ mcp, fixtureUrl }) => {
+  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/zero-mount.html` } });
+  const text = await read(mcp);
+  expect(text).toContain('h1: Chats');
+  expect(text).toMatch(/\[\d+\] input "Search or start a new chat"\n\[\d+\] button "New chat"/);
+});
+
+test('snapshot says the page blocks snapshots when visible text cannot be read', async ({ mcp, fixtureUrl }) => {
+  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/unreadable.html` } });
+  const result = await mcp.callTool({ name: 'browser_snapshot', arguments: {} });
+  expect(JSON.parse((result.content as { text: string }[])[0]!.text).note).toMatch(/^page blocks snapshots: /);
+});
