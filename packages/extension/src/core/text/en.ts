@@ -189,9 +189,6 @@ export const en = {
       `Your AI wants to enter text on ${host}${submit ? ' and submit the form' : ''}.`,
     selectSummary: (host: string) => `Your AI wants to choose an option on ${host}.`,
     navigateSummary: (host: string) => `Your AI wants to open ${host}.`,
-    dialogSummary: (label: string, host: string) => `Your AI wants to click “${label}” on ${host} and answer OK to the page's question.`,
-    dialogAsks: 'The page asks',
-    dialogAnswer: 'Answer',
     element: 'an element',
     reasonLabel: 'Reason',
     adapterSummary: (tool: string, adapter: string, host: string) =>

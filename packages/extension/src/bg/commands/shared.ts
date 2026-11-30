@@ -16,12 +16,12 @@ export const LEAVE_HINT =
   "The page may be showing a 'Leave site?' dialog (unsaved changes). Ask the user to click Leave, or use the page's own Cancel button.";
 // Tabs whose navigation never started, likely held by a "Leave site?" dialog that blocks the page's scripts.
 const stalledTabs = new Set<number>();
-// Every command starts here: the tab also gets the native-dialog guard, and an accept armed for an earlier command is dropped.
+// Every command starts here: the tab also gets the native-dialog guard.
 export async function target(tabId?: number, create = false): Promise<number> {
   const id = await pickTab(tabId, create);
   if (!stalledTabs.has(id)) {
     // navigate (create) may leave a page stuck on a native dialog; everything else stops with PAGE_DIALOG.
-    if (id >= 0) await guardTab(id, true).catch((error) => (create ? undefined : Promise.reject(error)));
+    if (id >= 0) await guardTab(id).catch((error) => (create ? undefined : Promise.reject(error)));
     return id;
   }
   const responds = await Promise.race([
@@ -30,7 +30,7 @@ export async function target(tabId?: number, create = false): Promise<number> {
   ]);
   if (!responds) throw new CommandError(ErrorCode.PAGE_DIALOG, LEAVE_HINT);
   stalledTabs.delete(id);
-  await guardTab(id, true);
+  await guardTab(id);
   return id;
 }
 async function pickTab(tabId?: number, create = false): Promise<number> {

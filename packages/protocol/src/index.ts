@@ -65,7 +65,7 @@ const tabId = z.number().optional();
 export const methods = {
   navigate: z.object({ url: z.string().url(), tabId }).strict(),
   snapshot: z.object({ ref: z.string().optional(), tabId }).strict(),
-  click: z.object({ ref: z.string(), dialog: z.literal('accept').optional(), dialogText: z.string().optional(), tabId }).strict(),
+  click: z.object({ ref: z.string(), tabId }).strict(),
   press_key: z.object({ key: z.enum(['Tab','Shift+Tab','Escape','Enter','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End']), ref: z.string().optional(), tabId }).strict(),
   type: z.object({ ref: z.string(), text: z.string(), submit: z.boolean().optional(), tabId }).strict(),
   select: z.object({ ref: z.string(), value: z.union([z.string(), z.array(z.string()).min(1)]), tabId }).strict(),

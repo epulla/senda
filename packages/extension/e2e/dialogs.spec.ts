@@ -12,39 +12,30 @@ const open = async (mcp: Client, url: string) => {
   return (name: string) => String(snapshot).match(new RegExp(`\\[(\\d+)\\] button "${name}"`))![1]!;
 };
 
-test('a click that opens confirm returns at once with the confirm cancelled, and accepts it only after approval', async ({ context, mcp, fixtureUrl }) => {
+test('a click that opens confirm returns at once with it cancelled, while the user\'s own click still gets the real dialog', async ({ context, mcp, fixtureUrl }) => {
   const ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
   const tab = context.pages().find((page) => page.url().endsWith('/site/dialogs.html'))!;
-  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana') })).toMatchObject({ dialogs: [{ type: 'confirm', message: expect.stringContaining('Drop Ana?'), answer: 'cancelled' }] });
+  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana') })).toMatchObject({
+    dialogs: [{ type: 'confirm', message: expect.stringContaining('Drop Ana?'), answer: 'cancelled' }],
+  });
   await expect(tab.locator('#out')).toHaveText('kept');
-  const accept = call(mcp, 'browser_click', { ref: ref('Drop Ana'), dialog: 'accept' });
-  const card = tab.locator('senda-approval');
-  await expect(card.getByText('Drop Ana?')).toBeVisible();
-  await expect(card.getByRole('button', { name: /^Always/ })).toHaveCount(0);
-  await card.getByRole('button', { name: 'Allow', exact: true }).click();
-  expect(await accept).toMatchObject({ dialogs: [{ type: 'confirm', message: expect.stringContaining('Drop Ana?'), answer: 'accepted' }] });
+  const shown = new Promise<string>((resolve) => tab.once('dialog', (dialog) => (resolve(dialog.message()), void dialog.accept())));
+  await tab.getByRole('button', { name: 'Drop Ana' }).click();
+  expect(await shown).toBe('Drop Ana?');
   await expect(tab.locator('#out')).toHaveText('dropped');
-  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana') })).toMatchObject({ dialogs: [{ answer: 'cancelled' }] });
 });
 
-test('alert is answered OK, prompt takes dialogText once approved, and a later confirm shows up on the next command', async ({ context, mcp, fixtureUrl }) => {
+// Playwright's own page checks count as user activation, so this test reads the page through Senda only.
+test('alert is answered OK, prompt is cancelled, and a later confirm shows up on the next command', async ({ mcp, fixtureUrl }) => {
   const ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
-  const tab = context.pages().find((page) => page.url().endsWith('/site/dialogs.html'))!;
   expect(await call(mcp, 'browser_click', { ref: ref('Note') })).toMatchObject({ dialogs: [{ type: 'alert', message: expect.stringContaining('Noted'), answer: 'ok' }] });
-  await expect(tab.locator('#out')).toHaveText('alerted');
-  expect((await call(mcp, 'browser_click', { ref: ref('Note'), dialog: 'accept' })).error).toContain('No cancelled confirm or prompt');
   expect(await call(mcp, 'browser_click', { ref: ref('Rename') })).toMatchObject({ dialogs: [{ type: 'prompt', answer: 'cancelled' }] });
-  await expect(tab.locator('#out')).toHaveText('name: null');
-  expect((await call(mcp, 'browser_click', { ref: ref('Rename'), dialog: 'accept' })).error).toContain('needs dialogText');
-  const accept = call(mcp, 'browser_click', { ref: ref('Rename'), dialog: 'accept', dialogText: 'Luis' });
-  const card = tab.locator('senda-approval');
-  await expect(card.getByText('Luis')).toBeVisible();
-  await card.getByRole('button', { name: 'Allow', exact: true }).click();
-  expect(await accept).toMatchObject({ dialogs: [{ type: 'prompt', answer: 'accepted' }] });
-  await expect(tab.locator('#out')).toHaveText('name: Luis');
+  expect((await call(mcp, 'browser_snapshot')).snapshot).toContain('p: name: null');
   expect(await call(mcp, 'browser_click', { ref: ref('Later') })).not.toHaveProperty('dialogs');
-  await expect(tab.locator('#out')).toHaveText('later no');
-  expect(await call(mcp, 'browser_snapshot')).toMatchObject({ dialogs: [{ type: 'confirm', message: expect.stringContaining('Later?'), answer: 'cancelled' }] });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const later = await call(mcp, 'browser_snapshot');
+  expect(later).toMatchObject({ dialogs: [{ type: 'confirm', message: expect.stringContaining('Later?'), answer: 'cancelled' }] });
+  expect(later.snapshot).toContain('p: later no');
 });
 
 test('a dialog the guard cannot catch stops the click with PAGE_DIALOG instead of hanging', async ({ context, mcp, fixtureUrl }) => {
