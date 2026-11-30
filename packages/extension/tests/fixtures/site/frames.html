@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>Frames</title>
+<button>Top button</button>
+<iframe id="same" title="same" src="/site/frame-form.html"></iframe>
+<iframe id="cross" title="cross" width="400" height="300"></iframe>
+<iframe id="doc" title="srcdoc" srcdoc="<button>Srcdoc button</button>"></iframe>
+<script>document.getElementById('cross').src = location.origin.replace('127.0.0.1', 'localhost') + '/site/frame-outer.html';</script>

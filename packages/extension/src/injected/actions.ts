@@ -3,7 +3,7 @@ import type { FoundRef } from './snapshot';
 // the background injects first with /runner.js (see entrypoints/runner.ts), and refs through snapshotPage's __sendaFindRef.
 // origin: the site the user approved; the action is skipped if this document is now another site.
 export function clickRef(ref: string, origin?: string): { reResolved?: true } | 'ORIGIN_CHANGED' | null {
-  if (origin && location.origin !== origin) return 'ORIGIN_CHANGED';
+  if (origin && self.origin !== origin) return 'ORIGIN_CHANGED';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
   if (!el) return null;
   (globalThis as any).__sendaInput.markAction(el);
@@ -47,7 +47,7 @@ export function probeKeyTarget(marker: string, ref?: string) {
   };
 }
 export function pressKeyRef(key: string, marker: string, origin?: string): string {
-  if (origin && location.origin !== origin) return 'ORIGIN_CHANGED';
+  if (origin && self.origin !== origin) return 'ORIGIN_CHANGED';
   const marked = document.querySelector<HTMLElement>(`[data-senda-key-target="${CSS.escape(marker)}"]`);
   if (!marked?.isConnected) return 'FOCUS_MOVED';
   const active = document.activeElement;
@@ -80,7 +80,7 @@ export async function typeRef(
   selectOnly = false,
   origin?: string,
 ): Promise<{ ok: boolean; value?: string; selected?: string[]; error?: string; detached?: true; reResolved?: true } | 'ORIGIN_CHANGED'> {
-  if (origin && location.origin !== origin) return 'ORIGIN_CHANGED';
+  if (origin && self.origin !== origin) return 'ORIGIN_CHANGED';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
   if (!el) return { ok: false };
   const input = (globalThis as any).__sendaInput;

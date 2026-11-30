@@ -47,7 +47,7 @@ export async function resolveRef(
     url: frame.url,
     frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
     check: async () => {
-      const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => location.origin }).catch(() => []);
+      const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => self.origin }).catch(() => []);
       if (result !== frame.origin) throw originChanged();
     },
     exec: (options) =>

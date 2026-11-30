@@ -81,7 +81,7 @@ it.each([
   await state.settingsItem.setValue({ askBefore: 'changes', allowedDomains: [], blockedDomains: [], alwaysSites: [always] });
   await state.refFramesItem.setValue({ 5: [{ ...frame(7, 'widget', [0], 'https://widget.test'), first: 3, last: 4 }] });
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func }: any) => [
-    { result: func?.name === 'clickRef' ? {} : func ? (func.toString().includes('location.origin') ? 'https://widget.test' : 'Pay') : undefined },
+    { result: func?.name === 'clickRef' ? {} : func ? (func.toString().includes('self.origin') ? 'https://widget.test' : 'Pay') : undefined },
   ]) as any);
   const { requestApproval } = await import('../src/bg/approvals');
   vi.mocked(requestApproval).mockClear();

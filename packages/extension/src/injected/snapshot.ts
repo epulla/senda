@@ -315,5 +315,7 @@ export function frameInfo() {
     const siblings = w.parent.frames;
     path.unshift([...Array(siblings.length).keys()].find((i) => siblings[i] === w) ?? -1);
   }
-  return { path, origin: location.origin, url: location.href, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0 };
+  // about:blank/srcdoc frames run as their parent's site: report that site, not the opaque about: URL.
+  const url = location.protocol === 'about:' && self.origin !== 'null' ? `${self.origin}/` : location.href;
+  return { path, origin: self.origin, url, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0 };
 }
