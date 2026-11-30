@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { expect, it } from 'vitest';
-import { probeFileInput } from '../src/injected/actions';
+import { expect, it, vi } from 'vitest';
+import { attachFiles, probeFileInput, receiveChunk } from '../src/injected/actions';
 import { snapshotPage } from '../src/injected/snapshot';
 
 it.each([
@@ -24,4 +24,16 @@ it('snapshot gives hidden file inputs a ref', () => {
     return { width: (this as HTMLElement).style.display === 'none' ? 0 : 10, height: 10 } as DOMRect;
   };
   expect(snapshotPage()).toBe('[1] button "Attach"\n[2] input "Timesheet" (file, hidden)');
+});
+
+it('puts received bytes into the marked field and fires change; another site gets nothing', async () => {
+  document.body.innerHTML = '<input type="file" multiple data-senda-upload="t">';
+  const input = document.querySelector('input')!;
+  const changed = vi.fn();
+  input.addEventListener('change', changed);
+  expect(receiveChunk('t', 'https://other.test', 0, btoa('hi'))).toBe(false);
+  expect(receiveChunk('t', self.origin, 0, btoa('hi'))).toBe(true);
+  expect(attachFiles('t', self.origin, [{ name: 'a.txt', type: 'text/plain', lastModified: 1 }])).toEqual({ accepted: ['a.txt'] });
+  expect(await input.files![0]!.text()).toBe('hi');
+  expect(changed).toHaveBeenCalledOnce();
 });

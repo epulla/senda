@@ -193,6 +193,7 @@ export const en = {
     typeSummary: (host: string, submit: boolean) =>
       `Your AI wants to enter text on ${host}${submit ? ' and submit the form' : ''}.`,
     selectSummary: (host: string) => `Your AI wants to choose an option on ${host}.`,
+    uploadSummary: (files: string, host: string) => `Your AI wants to attach ${files} on ${host}.`,
     inFrame: (frameHost: string, pageHost: string) => `${frameHost} (inside ${pageHost})`,
     navigateSummary: (host: string) => `Your AI wants to open ${host}.`,
     element: 'an element',

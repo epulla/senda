@@ -75,6 +75,7 @@ export const methods = {
     .strict(),
   screenshot: z.object({ ref: z.string().optional(), fullPage: z.boolean().optional(), tabId }).strict(),
   files: z.object({}).strict(),
+  upload: z.object({ ref: z.string(), fileIds: z.array(z.string()).min(1), tabId }).strict(),
   back: z.object({ tabId }).strict(),
   forward: z.object({ tabId }).strict(),
   tabs: z

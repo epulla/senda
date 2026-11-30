@@ -149,3 +149,33 @@ export function probeFileInput(ref: string, token: string): { error: 'missing' |
   input.setAttribute('data-senda-upload', token);
   return { multiple: input.multiple };
 }
+// Keeps one base64 piece of file number index for attachFiles; false (nothing kept) if this document is not the approved site.
+export function receiveChunk(token: string, origin: string, index: number, data: string): boolean {
+  if (self.origin !== origin) return false;
+  const uploads = ((globalThis as any).__sendaUploads ??= {}) as Record<string, Uint8Array[][]>;
+  ((uploads[token] ??= [])[index] ??= []).push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
+  return true;
+}
+// Puts the received files into the input probeFileInput marked and fires input + change, like a user pick. Never submits.
+export function attachFiles(
+  token: string,
+  origin: string,
+  files: Array<{ name: string; type: string; lastModified: number }>,
+): { accepted: string[] } | { error: 'ORIGIN_CHANGED' | 'missing' | 'rejected' } {
+  const uploads = (globalThis as any).__sendaUploads as Record<string, Uint8Array[][]> | undefined;
+  const parts = uploads?.[token] ?? [];
+  delete uploads?.[token];
+  if (self.origin !== origin) return { error: 'ORIGIN_CHANGED' };
+  const input = document.querySelector<HTMLInputElement>(`input[type=file][data-senda-upload="${CSS.escape(token)}"]`);
+  if (!input) return { error: 'missing' };
+  input.removeAttribute('data-senda-upload');
+  const transfer = new DataTransfer();
+  files.forEach((file, i) => transfer.items.add(new File((parts[i] ?? []) as BlobPart[], file.name, { type: file.type, lastModified: file.lastModified })));
+  input.files = transfer.files;
+  // Read back before the events: pages that upload on change often clear the field right away.
+  const accepted = [...(input.files ?? [])].map((file) => file.name);
+  if (accepted.length !== files.length) return { error: 'rejected' };
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return { accepted };
+}

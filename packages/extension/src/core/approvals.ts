@@ -3,7 +3,7 @@ import { en } from './text/en';
 import type { Text } from './i18n';
 
 export function needsApproval(input: {
-  action: 'click' | 'type' | 'navigate' | 'read';
+  action: 'click' | 'type' | 'upload' | 'navigate' | 'read';
   label?: string;
   url: string;
   submit?: boolean;
@@ -25,7 +25,7 @@ export function needsApproval(input: {
   if (input.action === 'click' && input.label && isSensitiveLabel(input.label))
     return t.reasons.sensitiveClick;
   if (input.action === 'type' && input.submit) return t.reasons.submit;
-  if (askBefore === 'changes' && (input.action === 'click' || input.action === 'type'))
+  if (askBefore === 'changes' && (input.action === 'click' || input.action === 'type' || input.action === 'upload'))
     return t.reasons.changes;
   if (input.action === 'navigate' && !input.visitedHosts.includes(host) && !includes(input.allowedDomains)) {
     try {
