@@ -17,6 +17,7 @@ const run = async (
     onChunk = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
     attached = undefined as unknown,
     onAttach = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
+    aged = false,
   } = {},
 ) => {
   stubBrowserWithoutTabGroups();
@@ -25,7 +26,10 @@ const run = async (
   const state = await import('../src/bg/state');
   await state.settingsItem.setValue({ askBefore: 'changes', allowedDomains: [], blockedDomains: blocked, alwaysSites: [] });
   for (const file of await state.fileStore.list()) await state.fileStore.remove([file.id]);
+  const now = Date.now();
+  if (aged) vi.spyOn(Date, 'now').mockReturnValue(now - 24 * 60 * 60 * 1000 - 1000);
   await state.fileStore.add([new File(['hello'], 'a.txt'), new File(['xy'], 'b.csv')]);
+  if (aged) vi.mocked(Date.now).mockRestore();
   const ids = (await state.fileStore.list()).sort((x, y) => x.name.localeCompare(y.name)).map((f) => f.id).slice(0, names);
   const chunks: unknown[] = [];
   const calls: string[] = [];
@@ -111,8 +115,7 @@ it('puts the files back when the page does not take them', async () => {
 });
 
 it('attaches nothing once a file is past 24 hours, even before the purge runs', async () => {
-  const later = Date.now() + 24 * 60 * 60 * 1000 + 1000;
-  const { result, calls, left } = await run({ multiple: true }, { onChunk: async () => vi.spyOn(Date, 'now').mockReturnValue(later) });
+  const { result, calls, left } = await run({ multiple: true }, { aged: true });
   await expect(result).rejects.toMatchObject({ code: ErrorCode.INVALID_PARAMS });
   expect(calls).not.toContain('attachFiles');
   expect(await left()).toBe(2);
@@ -145,4 +148,36 @@ it('a removal that starts just before the final step wins: nothing reaches the p
   await removal;
   expect(calls).not.toContain('attachFiles');
   expect(await left()).toBe(1);
+});
+
+it('stops before the page once the time budget is spent during the transfer', async () => {
+  const later = Date.now() + 200_000;
+  const { result, calls, left } = await run({ multiple: true }, { onChunk: async () => vi.spyOn(Date, 'now').mockReturnValue(later) });
+  await expect(result).rejects.toMatchObject({ code: ErrorCode.TIMEOUT });
+  expect(calls).not.toContain('attachFiles');
+  expect(await left()).toBe(2);
+});
+
+it('a page that never confirms the attach releases the files lock and says the page may have them', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { result, left, ids } = await run({ multiple: true }, { onAttach: () => new Promise(() => {}) });
+    const settled = expect(result).rejects.toMatchObject({ code: ErrorCode.TIMEOUT, message: expect.stringContaining('may already have') });
+    await vi.advanceTimersByTimeAsync(12_000);
+    await settled;
+    expect(await left()).toBe(2);
+    const { fileStore } = await import('../src/bg/state');
+    await fileStore.remove([ids[0]!]);
+    expect(await left()).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a failed list refresh does not fail adding files', async () => {
+  const { fileStore, filesChangedItem } = await import('../src/bg/state');
+  vi.spyOn(filesChangedItem, 'setValue').mockRejectedValueOnce(new Error('quota'));
+  const before = (await fileStore.list()).length;
+  await expect(fileStore.add([new File(['z'], 'z.txt')])).resolves.toBeUndefined();
+  expect((await fileStore.list()).length).toBe(before + 1);
 });

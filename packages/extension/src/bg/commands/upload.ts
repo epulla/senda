@@ -19,6 +19,11 @@ const base64 = (bytes: Uint8Array) => {
 
 // Files an upload is using right now, so two calls can't attach the same file.
 const inFlight = new Set<string>();
+// The server stops waiting at 125 s; past this, nothing more reaches the page.
+const BUDGET = 115_000;
+// Longest the final step (and so the files lock) may take; the page refuses to attach after it.
+const COMMIT_MS = 10_000;
+const timedOut = () => new CommandError(ErrorCode.TIMEOUT, 'The upload took too long; nothing was attached. Try again.');
 const removed = () => new CommandError(ErrorCode.INVALID_PARAMS, 'The user removed a file from Senda (or it expired); call browser_files again.');
 
 export default async function upload(p: { ref: string; fileIds: string[]; tabId?: number }) {
@@ -27,13 +32,16 @@ export default async function upload(p: { ref: string; fileIds: string[]; tabId?
     throw new CommandError(ErrorCode.INVALID_PARAMS, 'A file is already being attached by another call; wait for it to finish.');
   p.fileIds.forEach((id) => inFlight.add(id));
   try {
-    return await attach(p, tabId);
+    return await attach(p, tabId, Date.now() + BUDGET);
   } finally {
     p.fileIds.forEach((id) => inFlight.delete(id));
   }
 }
 
-async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
+async function attach(p: { ref: string; fileIds: string[] }, tabId: number, deadline: number) {
+  const left = () => deadline - Date.now();
+  const within = <T>(ms: number, work: Promise<T>, late: () => Error) =>
+    Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(late()), Math.max(0, ms)))]);
   const current = async () => {
     const stored = await fileStore.list();
     return p.fileIds.map((id) => stored.find((file) => file.id === id));
@@ -105,18 +113,30 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
     if ((await current()).some((file) => !file)) throw removed();
     for (const [index, file] of picked.entries())
       for (let at = 0; at < file.size; at += CHUNK) {
+        if (left() <= 0) throw timedOut();
         const bytes = new Uint8Array(await file.blob.slice(at, at + CHUNK).arrayBuffer());
-        const [{ result: kept } = {}] = await frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] });
+        const [{ result: kept } = {}] = await within(left(), frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] }), timedOut);
         if (!kept) throw originChanged();
       }
     // Same checks again, under the files lock, right before the field gets the files; they stay in Senda until the page has them.
-    return await fileStore.hold(p.fileIds, async (held, done) => {
+    if (left() <= 0) throw timedOut();
+    return await fileStore.hold(p.fileIds, left(), async (held, done) => {
       await stillAllowed();
       if (!held) throw removed();
-      const [{ result } = {}] = await frame.exec({
-        func: attachFiles,
-        args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt }))],
-      });
+      const commitBy = Date.now() + Math.min(COMMIT_MS, left());
+      const [{ result } = {}] = await within(
+        commitBy - Date.now() + 1000,
+        frame.exec({
+          func: attachFiles,
+          args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt })), commitBy],
+        }),
+        () =>
+          new CommandError(
+            ErrorCode.TIMEOUT,
+            "The page didn't confirm in time; it may already have the file(s) (Senda kept its copy). Check the field before trying again.",
+          ),
+      );
+      if (result?.error === 'late') throw timedOut();
       if (result?.error === 'ORIGIN_CHANGED') throw originChanged();
       if (result?.error === 'missing')
         throw new CommandError(ErrorCode.REF_NOT_FOUND, `The file field changed or went away; take a new snapshot. ${MANUAL}`);
@@ -124,6 +144,9 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
         throw new CommandError(ErrorCode.INVALID_PARAMS, `The page did not take the file(s); it may only accept drag and drop. ${MANUAL}`);
       const kept = await done().then(() => false, () => true);
       return { tabId, accepted: result.accepted, ...(kept && { warning: "attached, but Senda couldn't delete its copy; the user can remove it in the side panel" }) };
+    }).catch((error) => {
+      // Waiting for the files lock (a removal in progress) ran out of time.
+      throw error instanceof DOMException && error.name === 'TimeoutError' ? timedOut() : error;
     });
   } catch (error) {
     await frame.exec({ func: dropUpload, args: [token] }).catch(() => undefined);

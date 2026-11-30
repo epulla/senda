@@ -75,3 +75,22 @@ it('refuses a ref from an older snapshot numbering before touching the page', ()
   expect(probeKeyTarget('m', '2', 'older')).toMatchObject({ stale: true });
   expect(document.activeElement).not.toBe(document.querySelector('button'));
 });
+
+it('a visible label for a hidden upload field gets a ref that browser_upload resolves', () => {
+  document.body.innerHTML = '<label for="f">Attach timesheet</label><input type="file" id="f" style="display:none">';
+  Element.prototype.getBoundingClientRect = function () {
+    return { width: (this as HTMLElement).style.display === 'none' ? 0 : 10, height: 10 } as DOMRect;
+  };
+  const text = snapshotPage()!;
+  const ref = text.match(/\[(\d+)\] label/)![1]!;
+  expect(probeFileInput(ref, 'l')).toEqual({ multiple: false });
+  expect((globalThis as any).__sendaUploads.l.input.id).toBe('f');
+});
+
+it('refuses to attach after the time the background stopped waiting', () => {
+  document.body.innerHTML = '<input type="file" data-senda-ref="1">';
+  probeFileInput('1', 'late');
+  receiveChunk('late', self.origin, 0, btoa('x'));
+  expect(attachFiles('late', self.origin, [{ name: 'x.txt', type: 'text/plain', lastModified: 1 }], Date.now() - 1)).toEqual({ error: 'late' });
+  expect(document.querySelector('input')!.files?.length ?? 0).toBe(0);
+});

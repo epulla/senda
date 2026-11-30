@@ -76,7 +76,10 @@ async function files<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) =
 const filesChanged = () => filesChangedItem.setValue(Date.now());
 // One lock, shared by the side panel and the background, so removing or purging files and the last step of an upload
 // (check, attach, delete) never overlap.
-const locked = <T>(run: () => Promise<T>) => navigator.locks.request('senda-files', run) as Promise<T>;
+const locked = <T>(run: () => Promise<T>, waitMs?: number) =>
+  (waitMs === undefined
+    ? navigator.locks.request('senda-files', run)
+    : navigator.locks.request('senda-files', { signal: AbortSignal.timeout(Math.max(0, waitMs)) }, run)) as Promise<T>;
 const drop = async (ids: string[]) => {
   await files('readwrite', (store) => ids.forEach((id) => store.delete(id)));
   // The files are gone either way; a missed list refresh only delays what open side panels show.
@@ -88,20 +91,21 @@ export const fileStore = {
     await files('readwrite', (store) => {
       for (const blob of picked) store.put({ id: crypto.randomUUID(), name: blob.name, type: blob.type, size: blob.size, addedAt: now, blob });
     });
-    await filesChanged();
+    await filesChanged().catch(() => undefined);
   },
   list: () => files<StoredFile[]>('readonly', (store) => store.getAll()),
   // Waits while an upload is attaching (normally under a second).
   remove: (ids: string[]) => locked(() => drop(ids)),
   // Runs attach under the files lock, so a removal or purge waits for it. attach gets the files, or null if any is gone or
   // older than 24 h; the copies stay until attach calls done() after the page took them.
-  hold<T>(ids: string[], attach: (held: StoredFile[] | null, done: () => Promise<void>) => Promise<T>): Promise<T> {
+  // waitMs bounds the wait for the lock (it rejects with a TimeoutError past that).
+  hold<T>(ids: string[], waitMs: number, attach: (held: StoredFile[] | null, done: () => Promise<void>) => Promise<T>): Promise<T> {
     return locked(async () => {
       const now = Date.now();
       const stored = await fileStore.list();
       const found = ids.map((id) => stored.find((file) => file.id === id && now - file.addedAt < FILE_TTL));
       return attach(found.some((file) => !file) ? null : (found as StoredFile[]), () => drop(ids));
-    });
+    }, waitMs);
   },
   async purge(now = Date.now()) {
     const old = (await fileStore.list()).filter((f) => now - f.addedAt >= FILE_TTL).map((f) => f.id);

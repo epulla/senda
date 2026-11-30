@@ -36,7 +36,8 @@ function Files() {
     setError('');
     work.catch(() => setError(failed));
   };
-  useEffect(() => attempt(fileStore.list().then(setFiles), t.filesReadFailed), [changed]);
+  const reload = () => attempt(fileStore.list().then(setFiles), t.filesReadFailed);
+  useEffect(reload, [changed]);
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -55,7 +56,7 @@ function Files() {
           onChange={(event) => {
             const picked = [...(event.target.files ?? [])];
             event.target.value = '';
-            if (picked.length) attempt(fileStore.add(picked), t.filesAddFailed);
+            if (picked.length) attempt(fileStore.add(picked).then(reload), t.filesAddFailed);
           }}
         />
       </div>
@@ -74,7 +75,7 @@ function Files() {
               <span className="text-xs text-muted">{fileSize(file.size)}</span>
               <button
                 type="button"
-                onClick={() => attempt(fileStore.remove([file.id]), t.filesRemoveFailed)}
+                onClick={() => attempt(fileStore.remove([file.id]).then(reload), t.filesRemoveFailed)}
                 className="btn btn-ghost size-7 !p-0"
                 aria-label={t.removeFile(file.name)}
                 title={t.removeFile(file.name)}

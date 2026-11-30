@@ -41,6 +41,8 @@ export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: 
   const wantsRef = (el: Element) =>
     el.matches('a,button,input,select,textarea,summary,[contenteditable],[onclick],table,dialog,[role=dialog],[role=alertdialog]') ||
     (el.matches('label') && !!el.querySelector('input[type=checkbox],input[type=radio]') && !visible(el.querySelector('input[type=checkbox],input[type=radio]')!)) ||
+    // A label that opens a hidden upload field is what the user sees; browser_upload accepts its ref.
+    (el.matches('label') && !!(el as HTMLLabelElement).control?.matches('input[type=file]') && !visible((el as HTMLLabelElement).control!)) ||
     controlRoles.test(el.getAttribute('role') || '') ||
     (!el.matches('label') && el.getAttribute('tabindex') !== '-1' &&
       (['aria-label', 'aria-labelledby', 'title'].some((a) => el.getAttribute(a)?.trim()) ||

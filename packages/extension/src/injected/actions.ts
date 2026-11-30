@@ -174,11 +174,14 @@ export function attachFiles(
   token: string,
   origin: string,
   files: Array<{ name: string; type: string; lastModified: number }>,
-): { accepted: string[] } | { error: 'ORIGIN_CHANGED' | 'missing' | 'rejected' } {
+  commitBy = Infinity,
+): { accepted: string[] } | { error: 'ORIGIN_CHANGED' | 'missing' | 'rejected' | 'late' } {
   const uploads = (globalThis as any).__sendaUploads as Record<string, Upload> | undefined;
   const upload = uploads?.[token];
   delete uploads?.[token];
   if (self.origin !== origin || origin === 'null') return { error: 'ORIGIN_CHANGED' };
+  // The background gave up waiting by then: attaching now could surprise a caller already told it failed.
+  if (Date.now() > commitBy) return { error: 'late' };
   const input = upload?.input;
   if (!input?.isConnected || input.type !== 'file' || input.matches(':disabled') || (files.length > 1 && !input.multiple)) return { error: 'missing' };
   const transfer = new DataTransfer();
