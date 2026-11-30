@@ -41,6 +41,7 @@ const run = <T>(tabId: number, func: (...args: any[]) => T | Promise<T>, args: u
   return result as Awaited<T> | undefined;
 };
 const MARKER = /^\u0000frame:(\d+)$/;
+const MARKERS = /^\u0000frame:\d+$/gm;
 const hostOf = (url: string) => {
   try {
     return new URL(url).host;
@@ -54,24 +55,32 @@ const saveFrames = async (tabId: number, frames?: RefFrame[]) => {
   else delete all[tabId];
   await refFramesItem.setValue(all);
 };
-// A scoped snapshot re-stamps the owning frame; if it now has more refs, frames whose numbers it took are forgotten.
-async function grow(tabId: number, owner: { frameId: number }, lastRef: number | undefined) {
+const lastIssued = (frames: RefFrame[] = []) => Math.max(0, ...frames.flatMap((f) => f.ranges.map(([, last]) => last)));
+// After a scoped read the owning frame may have numbered new elements; those numbers (all above every issued ref) are its too.
+async function claim(tabId: number, frameId: number, lastRef: number | undefined) {
   const frames = (await refFramesItem.getValue())[tabId];
-  const own = frames?.find((f) => f.frameId === owner.frameId);
-  if (!frames || !own || lastRef === undefined || lastRef <= own.last) return;
-  own.last = lastRef;
-  await saveFrames(tabId, frames.filter((f) => f === own || f.first > lastRef || f.last < own.first));
+  const owner = frames?.find((f) => f.frameId === frameId);
+  const from = lastIssued(frames) + 1;
+  if (!frames || !owner || lastRef === undefined || lastRef < from) return;
+  owner.ranges.push([from, lastRef]);
+  await saveFrames(tabId, frames);
 }
-// Fills each child-frame marker with that frame's own snapshot, indented under "[iframe <origin>]", numbering its refs after
-// every ref before it (top page first, then frames in page order), and remembers each frame's ref range for the ref commands.
+// Fills each child frame's marker (or the end of its parent, for frames inside inline text) with that frame's own snapshot,
+// indented under "[iframe <origin>]", numbering its refs after every ref before it (top page first, then frames in page order),
+// and remembers each frame's refs for the ref commands.
 async function addFrames(tabId: number, text: string, deadline: number) {
   const infos = (await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: frameInfo }).catch(() => [])).filter(
     (f) => f.result,
   ) as Array<{ frameId: number; documentId?: string; result: ReturnType<typeof frameInfo> }>;
   const top = infos.find((f) => f.frameId === 0);
-  if (!top) return text.replace(/^\u0000frame:\d+$/gm, '[iframe]');
+  if (!top || infos.length === 1) {
+    await saveFrames(tabId);
+    return text.replace(MARKERS, '[iframe]');
+  }
   const blocked = (await settingsItem.getValue()).blockedDomains;
-  const frames: RefFrame[] = [{ frameId: 0, documentId: top.documentId, ...top.result, first: 1, last: top.result.lastRef }];
+  const frames: RefFrame[] = [
+    { frameId: 0, documentId: top.documentId, path: [], origin: top.result.origin, url: top.result.url, ranges: [[1, top.result.lastRef]] },
+  ];
   let last = top.result.lastRef;
   const run = async <T>(frame: (typeof infos)[number], func: (...args: any[]) => T, args: unknown[] = []) =>
     Promise.race([
@@ -82,7 +91,8 @@ async function addFrames(tabId: number, text: string, deadline: number) {
     ]);
   const fill = async (path: number[], text: string): Promise<string> => {
     const kids = infos.filter((f) => f.result.path.length === path.length + 1 && path.every((i, at) => f.result.path[at] === i));
-    for (const kid of kids) if (!text.includes(`\u0000frame:${kid.result.path.at(-1)}`)) text += `\n\u0000frame:${kid.result.path.at(-1)}`;
+    const placed = new Set([...text.matchAll(MARKERS)].map((m) => MARKER.exec(m[0])![1]));
+    for (const kid of kids) if (!placed.has(String(kid.result.path.at(-1)))) text += `\n\u0000frame:${kid.result.path.at(-1)}`;
     const out: string[] = [];
     for (const line of text.split('\n')) {
       const index = MARKER.exec(line)?.[1];
@@ -96,7 +106,7 @@ async function addFrames(tabId: number, text: string, deadline: number) {
         continue;
       }
       const head = `[iframe ${kid.result.origin}]`;
-      if (isBlocked(blocked, kid.result.url)) {
+      if (isBlocked(blocked, kid.result.url) || isBlocked(blocked, kid.result.origin)) {
         out.push(`${head} (blocked)`);
         continue;
       }
@@ -106,29 +116,30 @@ async function addFrames(tabId: number, text: string, deadline: number) {
         out.push(`${head} (not readable)`);
         continue;
       }
-      frames.push({ frameId: kid.frameId, documentId: kid.documentId, ...after, first: last + 1, last: after.lastRef });
+      frames.push({ frameId: kid.frameId, documentId: kid.documentId, path: after.path, origin: after.origin, url: after.url, ranges: [[last + 1, after.lastRef]] });
       last = after.lastRef;
-      await noteExternal(hostOf(after.url) || 'unknown', read);
+      await noteExternal(hostOf(after.url) || 'unknown', read.replace(MARKERS, ''));
       const inner = await fill(kid.result.path, read);
       out.push(head, ...inner.split('\n').filter((l) => l.trim()).map((l) => `  ${l}`));
     }
     return out.join('\n');
   };
   const out = await fill([], text);
-  await saveFrames(tabId, frames.map(({ lastRef: _, ...f }: any) => f));
+  await saveFrames(tabId, frames);
   return out;
 }
-// A ref inside a child frame: snapshot just that element there, with the frame's own numbering.
+// A ref inside a child frame: snapshot just that element there; new elements get numbers above every issued ref.
 async function frameScope(tabId: number, ref: string) {
   const n = Number(ref);
-  const owner = (await refFramesItem.getValue())[tabId]?.find((f) => f.frameId !== 0 && n >= f.first && n <= f.last);
+  const frames = (await refFramesItem.getValue())[tabId];
+  const owner = frames?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
   if (!owner) return undefined;
   const frame = await resolveRef(tabId, ref);
-  const [{ result } = {}] = await frame.exec({ func: snapshotPage, args: [ref, owner.first - 1] });
+  const [{ result } = {}] = await frame.exec({ func: snapshotPage, args: [ref, lastIssued(frames)] });
   if (typeof result !== 'string') throw refNotFound(ref);
   const [{ result: after } = {}] = await frame.exec({ func: frameInfo });
-  await grow(tabId, owner, after?.lastRef);
-  return { text: result.replace(/^\u0000frame:\d+$/gm, '[iframe]'), host: hostOf(owner.url) || 'unknown' };
+  await claim(tabId, owner.frameId, after?.lastRef);
+  return { text: result.replace(MARKERS, '[iframe]'), host: hostOf(owner.url) || 'unknown' };
 }
 // An empty read may be a page still loading or one whose content the snapshot cannot reach (WhatsApp-style layouts, canvas).
 const LOADING =
@@ -145,6 +156,7 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
     await noteExternal(scoped.host, scoped.text);
     return { tabId, url: tab.url, title: tab.title, snapshot: wrapExternal(scoped.host, scoped.text) };
   }
+  const issued = lastIssued((await refFramesItem.getValue())[tabId]);
   const deadline = Date.now() + 8000;
   const left = () => deadline - Date.now();
   let busy = false;
@@ -155,7 +167,7 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
       const settled = await guard(tabId, left() - 1000, run(tabId, settleDom));
       if (settled !== 'navigated') {
         busy = settled === true || settled === 'timeout';
-        const read = await guard(tabId, left(), run(tabId, snapshotPage, p.ref === undefined ? [] : [p.ref]));
+        const read = await guard(tabId, left(), run(tabId, snapshotPage, p.ref === undefined ? [] : [p.ref, issued]));
         if (read === 'timeout') break;
         if (read !== 'navigated') {
           result = read;
@@ -170,17 +182,14 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
   }
   if (result === null) throw refNotFound(p.ref!);
   let text = result ?? '';
-  if (p.ref !== undefined) {
-    if (result !== undefined) await grow(tabId, { frameId: 0 }, (await run(tabId, frameInfo)().catch(() => undefined))?.lastRef);
-    text = text.replace(/^\u0000frame:\d+$/gm, '[iframe]');
-  } else if (text.includes('\u0000frame:')) text = await addFrames(tabId, text, Math.max(deadline, Date.now() + 2000));
-  else await saveFrames(tabId);
   const tab = await browser.tabs.get(tabId);
-  let origin = 'unknown';
-  try {
-    origin = new URL(tab.url || '').host || 'unknown';
-  } catch {}
-  await noteExternal(origin, text);
+  const origin = hostOf(tab.url || '') || 'unknown';
+  // Each frame's text counts as read from its own site; the frames note theirs in addFrames.
+  await noteExternal(origin, text.replace(MARKERS, ''));
+  if (p.ref !== undefined) {
+    if (result !== undefined) await claim(tabId, 0, (await run(tabId, frameInfo)().catch(() => undefined))?.lastRef);
+    text = text.replace(MARKERS, '[iframe]');
+  } else if (result !== undefined) text = await addFrames(tabId, text, Math.max(deadline, Date.now() + 2000));
   const empty = result === undefined || (p.ref === undefined && !text.trim());
   const note = blocked
     ? `page blocks snapshots: the browser does not let extensions read this page (${blocked})`

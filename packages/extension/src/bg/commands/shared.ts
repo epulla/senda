@@ -31,7 +31,7 @@ export async function resolveRef(
   ref: string,
 ): Promise<{ url: string; exec: Exec; check: () => Promise<void>; frame?: { frameId: number; documentId?: string; pageHost: string } }> {
   const n = Number(ref);
-  const frame = (await refFramesItem.getValue())[tabId]?.find((f) => f.frameId !== 0 && n >= f.first && n <= f.last);
+  const frame = (await refFramesItem.getValue())[tabId]?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
   if (!frame) {
     const url = (await browser.tabs.get(tabId)).url || '';
     return {
@@ -40,9 +40,19 @@ export async function resolveRef(
       check: () => assertSameTarget(tabId, url),
     };
   }
-  if (isBlocked((await settingsItem.getValue()).blockedDomains, frame.url))
-    throw new CommandError(ErrorCode.DOMAIN_BLOCKED, `Domain ${new URL(frame.url).host} is blocked.`);
+  const blocked = (await settingsItem.getValue()).blockedDomains;
+  if (isBlocked(blocked, frame.url) || isBlocked(blocked, frame.origin))
+    throw new CommandError(ErrorCode.DOMAIN_BLOCKED, `Domain ${new URL(frame.url).host || frame.origin} is blocked.`);
+  // A sandboxed (opaque) frame has no site to approve or match against settings, so Senda does not act in it.
+  if (frame.origin === 'null')
+    throw new CommandError(ErrorCode.DENIED_BY_USER, `Ref ${ref} is in a sandboxed frame whose site Senda can't verify; ask the user to do this step.`);
   const target = frameTarget(tabId, frame);
+  const stale = () => new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} is in a frame that reloaded or closed; take a new snapshot.`);
+  // Without a document id (Firefox) the frame id may now hold another page: confirm its site before anything runs there.
+  if (!frame.documentId) {
+    const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => self.origin }).catch(() => []);
+    if (result !== frame.origin) throw stale();
+  }
   return {
     url: frame.url,
     frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
@@ -52,7 +62,7 @@ export async function resolveRef(
     },
     exec: (options) =>
       (browser.scripting.executeScript({ ...options, target } as any) as Promise<any>).catch(() => {
-        throw new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} is in a frame that reloaded or closed; take a new snapshot.`);
+        throw stale();
       }),
   };
 }

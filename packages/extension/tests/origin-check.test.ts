@@ -4,6 +4,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ErrorCode } from '@senda/protocol';
 import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 import { clickRef, pressKeyRef, typeRef } from '../src/injected/actions';
+import { frameInfo } from '../src/injected/snapshot';
 
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null) }));
 
@@ -77,4 +78,14 @@ it.each([
   document.body.innerHTML = '<input data-senda-ref="1" data-senda-key-target="m">';
   expect(await run()).toBe('ORIGIN_CHANGED');
   expect(Object.values((globalThis as any).__sendaInput).some((f: any) => f.mock.calls.length)).toBe(false);
+});
+
+it.each([
+  ['srcdoc', 'about:srcdoc', 'https://site.test', 'https://site.test/'],
+  ['blob', 'blob:https://site.test/0b1c', 'https://site.test', 'https://site.test/'],
+  ['sandboxed', 'https://widget.test/form', 'null', 'https://widget.test/form'],
+])('frameInfo reports the site a %s frame really runs as', (_, href, origin, url) => {
+  (window as any).happyDOM.setURL(href);
+  Object.defineProperty(window, 'origin', { value: origin, configurable: true });
+  expect(frameInfo()).toMatchObject({ origin, url });
 });

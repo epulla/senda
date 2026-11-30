@@ -4,6 +4,8 @@ export type FoundRef = { el: HTMLElement | null; reResolved?: true };
 // With scopeRef, only that element's subtree is printed; null means the ref is stale.
 // Also installs globalThis.__sendaFindRef, the shared ref lookup for the other injected functions (same isolated world).
 // Refs start after offset (refs are unique across frames) and the last one is left in globalThis.__sendaLastRef.
+// A scoped read keeps the refs already issued and numbers only new elements, after offset and every ref this frame issued,
+// so an issued ref never comes to mean another element.
 // Each child frame prints as a "\u0000frame:<index in window.frames>" line; the background fills in its own snapshot.
 export function snapshotPage(scopeRef?: string | null, offset = 0): string | null {
   const scope =
@@ -11,7 +13,8 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
       ? document.body
       : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(scopeRef)}"]`) }) as FoundRef).el;
   if (!scope) return null;
-  document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
+  const scoped = scopeRef != null;
+  if (!scoped) document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
   // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
   const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary:first-of-type)');
   const visible = (el: Element) => {
@@ -28,7 +31,7 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
     (!el.matches('label') && el.getAttribute('tabindex') !== '-1' &&
       (['aria-label', 'aria-labelledby', 'title'].some((a) => el.getAttribute(a)?.trim()) ||
         [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim())));
-  let n = offset;
+  let n = scoped ? Math.max(offset, (globalThis as any).__sendaLastRef ?? 0) : offset;
   const refs = new Map<Element, number>();
   const candidates = 'a,button,input,select,textarea,summary,label,[role],[contenteditable],[onclick],[tabindex],table,ul,ol,dl,form,dialog';
   document
@@ -36,8 +39,9 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
     .forEach((el) => {
       // Upload fields are often hidden behind a button; they still get a ref for browser_upload.
       if ((visible(el) && wantsRef(el)) || el.matches('input[type=file]')) {
-        const ref = ++n;
-        el.setAttribute('data-senda-ref', String(ref));
+        const issued = scoped ? Number(el.getAttribute('data-senda-ref')) : 0;
+        const ref = issued || ++n;
+        if (!issued) el.setAttribute('data-senda-ref', String(ref));
         refs.set(el, ref);
       }
     });
@@ -319,7 +323,8 @@ export function frameInfo() {
     const siblings = w.parent.frames;
     path.unshift([...Array(siblings.length).keys()].find((i) => siblings[i] === w) ?? -1);
   }
-  // about:blank/srcdoc frames run as their parent's site: report that site, not the opaque about: URL.
-  const url = location.protocol === 'about:' && self.origin !== 'null' ? `${self.origin}/` : location.href;
+  // about:blank, srcdoc and blob: frames run as another site than their URL shows: report the site they really run as.
+  const here = new URL(location.href);
+  const url = self.origin !== 'null' && (here.origin !== self.origin || !here.host) ? `${self.origin}/` : location.href;
   return { path, origin: self.origin, url, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0 };
 }

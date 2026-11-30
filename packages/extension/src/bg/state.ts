@@ -44,7 +44,8 @@ export const taintItem = storage.defineItem<string|null>('session:taint', { fall
 export const suspectItem = storage.defineItem<string|null>('session:suspect', { fallback: null });
 export const panicItem = storage.defineItem<number>('session:panic', { fallback: 0 });
 // Ref ranges of each frame in the last snapshot of a tab, so a ref command runs in the frame that owns the ref.
-export type RefFrame = { frameId: number; documentId?: string; path: number[]; origin: string; url: string; first: number; last: number };
+// ranges: the ref numbers this frame issued (a scoped read can add more), never reused by another frame.
+export type RefFrame = { frameId: number; documentId?: string; path: number[]; origin: string; url: string; ranges: Array<[number, number]> };
 export const refFramesItem = storage.defineItem<Record<number, RefFrame[]>>('session:refFrames', { fallback: {} });
 export const openedTabsItem = storage.defineItem<number[]>('session:openedTabs', { fallback: [] });
 // Files the user picked in the side panel for browser_upload: copies kept in IndexedDB (too big for storage.*), purged after 24 h.
