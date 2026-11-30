@@ -212,8 +212,14 @@ export function snapshotPage(scopeRef?: string): string | null {
   function visit(el: Element, label: () => string, inline: boolean) {
     const tag = el.localName;
     if (skip.has(tag)) return;
-    // display: contents boxes have no size but their children render normally.
-    if (!visible(el)) return void (getComputedStyle(el).display === 'contents' && walk(el, label, inline));
+    // display: contents boxes and unclipped 0-size wrappers (apps like WhatsApp Web mount into one) have no size, but their children
+    // render normally.
+    if (!visible(el)) {
+      const style = getComputedStyle(el);
+      // An element with no layout box (display: none, closed <details> content) has no client rects.
+      const unclipped = style.overflowX === 'visible' && style.overflowY === 'visible' && el.getClientRects().length > 0;
+      return void ((style.display === 'contents' || unclipped) && walk(el, label, inline));
+    }
     if (tag === 'label' && el.querySelector('input[type=checkbox],input[type=radio]')) {
       const input = el.querySelector('input[type=checkbox],input[type=radio]')!;
       buf.push({ text: control(visible(input) ? input : el), control: true });

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { snapshotPage } from '../src/injected/snapshot';
 import { clickRef, typeRef } from '../src/injected/actions';
 import { actionBusy, chooseOption, markAction, moveFocus, pressKey, realClick, typeText } from '../src/injected/input';
@@ -140,6 +140,19 @@ describe('snapshot refs and actions', () => {
     expect(snapshotPage()!).toBe(
       'p: Inside form\n[1] combobox "City"\n[2] input "City search"\n[3] button "Open"\n[4] table:\nrow: [5] button "Edit row" | Ana',
     );
+  });
+  it('walks unclipped 0-size wrappers but not clipped ones', () => {
+    document.body.innerHTML =
+      '<div id="mount" style="height: 0"><h1>Chats</h1><button>New chat</button></div>' +
+      '<div id="clip" style="height: 0; overflow: hidden"><p>Collapsed</p></div>';
+    for (const id of ['mount', 'clip']) document.getElementById(id)!.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
+    // happy-dom computes no overflow and no visibility, so stand in for the browser.
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (el) => ({ display: 'block', overflowX: (el as HTMLElement).style.overflow || 'visible', overflowY: (el as HTMLElement).style.overflow || 'visible' }) as CSSStyleDeclaration,
+    );
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    expect(snapshotPage()!).toBe('h1: Chats\n[1] button "New chat"');
+    vi.restoreAllMocks();
   });
   it('keeps refs of ARIA-only children and of clickable or focusable cells', () => {
     document.body.innerHTML =
