@@ -1,9 +1,10 @@
 import type { FoundRef } from './snapshot';
 // clickRef/typeRef run via scripting.executeScript, so they can't import: they use the input helpers
 // the background injects first with /runner.js (see entrypoints/runner.ts), and refs through snapshotPage's __sendaFindRef.
-// origin: the site the user approved; the action is skipped if this document is now another site.
+// origin: the site the user approved; the action is skipped if this document is now another site. Opaque origins all
+// serialize to "null", so "null" never counts as the same site.
 export function clickRef(ref: string, origin?: string): { reResolved?: true } | 'ORIGIN_CHANGED' | null {
-  if (origin && self.origin !== origin) return 'ORIGIN_CHANGED';
+  if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
   if (!el) return null;
   (globalThis as any).__sendaInput.markAction(el);
@@ -47,7 +48,7 @@ export function probeKeyTarget(marker: string, ref?: string) {
   };
 }
 export function pressKeyRef(key: string, marker: string, origin?: string): string {
-  if (origin && self.origin !== origin) return 'ORIGIN_CHANGED';
+  if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
   const marked = document.querySelector<HTMLElement>(`[data-senda-key-target="${CSS.escape(marker)}"]`);
   if (!marked?.isConnected) return 'FOCUS_MOVED';
   const active = document.activeElement;
@@ -80,7 +81,7 @@ export async function typeRef(
   selectOnly = false,
   origin?: string,
 ): Promise<{ ok: boolean; value?: string; selected?: string[]; error?: string; detached?: true; reResolved?: true } | 'ORIGIN_CHANGED'> {
-  if (origin && self.origin !== origin) return 'ORIGIN_CHANGED';
+  if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
   if (!el) return { ok: false };
   const input = (globalThis as any).__sendaInput;
@@ -151,7 +152,7 @@ export function probeFileInput(ref: string, token: string): { error: 'missing' |
 }
 // Keeps one base64 piece of file number index for attachFiles; false (nothing kept) if this document is not the approved site.
 export function receiveChunk(token: string, origin: string, index: number, data: string): boolean {
-  if (self.origin !== origin) return false;
+  if (self.origin !== origin || origin === 'null') return false;
   const uploads = ((globalThis as any).__sendaUploads ??= {}) as Record<string, Uint8Array[][]>;
   ((uploads[token] ??= [])[index] ??= []).push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
   return true;
@@ -165,7 +166,7 @@ export function attachFiles(
   const uploads = (globalThis as any).__sendaUploads as Record<string, Uint8Array[][]> | undefined;
   const parts = uploads?.[token] ?? [];
   delete uploads?.[token];
-  if (self.origin !== origin) return { error: 'ORIGIN_CHANGED' };
+  if (self.origin !== origin || origin === 'null') return { error: 'ORIGIN_CHANGED' };
   const input = document.querySelector<HTMLInputElement>(`input[type=file][data-senda-upload="${CSS.escape(token)}"]`);
   if (!input) return { error: 'missing' };
   input.removeAttribute('data-senda-upload');

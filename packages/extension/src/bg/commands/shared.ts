@@ -48,7 +48,7 @@ export async function resolveRef(
     frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
     check: async () => {
       const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => self.origin }).catch(() => []);
-      if (result !== frame.origin) throw originChanged();
+      if (result !== frame.origin || result === 'null') throw originChanged();
     },
     exec: (options) =>
       (browser.scripting.executeScript({ ...options, target } as any) as Promise<any>).catch(() => {
@@ -61,7 +61,8 @@ export const originChanged = () =>
 export async function assertSameTarget(tabId: number, url: string) {
   let same = false;
   try {
-    same = new URL((await browser.tabs.get(tabId)).url || '').origin === new URL(url).origin;
+    const now = new URL((await browser.tabs.get(tabId)).url || '').origin;
+    same = now !== 'null' && now === new URL(url).origin;
   } catch {}
   if (!same) throw originChanged();
 }

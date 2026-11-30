@@ -52,7 +52,20 @@ it('allows same-origin navigation to another path', async () => {
     return 'allow';
   });
   await expect((await import('../src/bg/commands/click')).default({ ref: '1', tabId: 5 })).resolves.toMatchObject({ tabId: 5 });
-  expect(execute).toHaveBeenCalledWith(expect.objectContaining({ func: expect.any(Function), args: ['1'] }));
+  expect(execute).toHaveBeenCalledWith(expect.objectContaining({ func: expect.objectContaining({ name: 'clickRef' }), args: ['1', 'https://example.com'] }));
+});
+
+it('never treats two opaque ("null") origins as the same site', async () => {
+  stubBrowserWithoutTabGroups();
+  vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({ id: 5, url: 'data:text/html,<button>Send</button>' } as any);
+  const execute = vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation(async () => [{ result: 'Send' }] as any);
+  (await import('../src/bg/agent-tabs')).trackAgentTab(5);
+  await (await import('../src/bg/state')).settingsItem.setValue({ askBefore: 'everything', allowedDomains: [], blockedDomains: [], alwaysSites: [] });
+  await expect((await import('../src/bg/commands/click')).default({ ref: '1', tabId: 5 })).rejects.toMatchObject({ code: ErrorCode.ORIGIN_CHANGED });
+  expect(execute).not.toHaveBeenCalledWith(expect.objectContaining({ files: ['/runner.js'] }));
+  Object.defineProperty(window, 'origin', { value: 'null', configurable: true });
+  document.body.innerHTML = '<button data-senda-ref="1">Send</button>';
+  expect(clickRef('1', 'null')).toBe('ORIGIN_CHANGED');
 });
 
 it.each([
