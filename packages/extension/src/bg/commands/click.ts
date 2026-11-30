@@ -1,17 +1,16 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
-import { assertSameTarget, originChanged, refNotFound, target } from './shared';
+import { originChanged, refNotFound, resolveRef, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
 import { bgText } from '../text';
 export default async function click(p: { ref: string; tabId?: number }) {
   const tabId = await target(p.tabId);
-  const tab = await browser.tabs.get(tabId);
-  const url = tab.url || '';
+  const frame = await resolveRef(tabId, p.ref);
+  const url = frame.url;
   const host = new URL(url).host;
-  const [{ result: label = '' } = {}] = await browser.scripting.executeScript({
-    target: { tabId },
+  const [{ result: label = '' } = {}] = await frame.exec({
     func: (ref: string) => {
       const { el: e } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
       return [e?.textContent, e?.getAttribute('aria-label'), (e as HTMLInputElement)?.value, e?.getAttribute('title')]
@@ -45,10 +44,10 @@ export default async function click(p: { ref: string; tabId?: number }) {
       source: taint || undefined,
       allowAlways: true,
     });
-    await assertSameTarget(tabId, url);
+    await frame.check();
   }
-  await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
-  const [{ result } = {}] = await browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref, reason ? new URL(url).origin : ''] });
+  await frame.exec({ files: ['/runner.js'] });
+  const [{ result } = {}] = await frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : ''] });
   if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (!result) throw refNotFound(p.ref);
   return { tabId, ...result };

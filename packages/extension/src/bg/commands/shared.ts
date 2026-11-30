@@ -1,5 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { isAgentTab, listAgentIds, untrackAgentTab } from '../agent-tabs';
+import { refFramesItem, settingsItem, type RefFrame } from '../state';
 export class CommandError extends Error {
   constructor(
     public code: ErrorCode,
@@ -11,6 +12,45 @@ export class CommandError extends Error {
 }
 export const refNotFound = (ref: string) =>
   new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} not found; the page may have replaced it and no single match was left; take a new snapshot.`);
+export const isBlocked = (blocked: string[], url: string) => {
+  let host = '';
+  try {
+    host = new URL(url).host;
+  } catch {}
+  return blocked.some((d) => host === d || host.endsWith(`.${d}`));
+};
+// documentIds pins the exact document (Chromium); elsewhere the frame id is the best there is.
+export const frameTarget = (tabId: number, frame: Pick<RefFrame, 'frameId' | 'documentId'>) =>
+  frame.documentId ? { tabId, documentIds: [frame.documentId] } : { tabId, frameIds: [frame.frameId] };
+type Exec = (options: { func: (...args: any[]) => unknown; args?: unknown[] } | { files: string[] }) => Promise<Array<{ result?: any }>>;
+// The frame that owns a ref in the tab's last snapshot (the top page unless a child frame's range holds it), with a runner for scripts there.
+// check() runs after an approval: it throws ORIGIN_CHANGED if that frame is gone or shows another site.
+export async function resolveRef(tabId: number, ref: string): Promise<{ url: string; exec: Exec; check: () => Promise<void> }> {
+  const n = Number(ref);
+  const frame = (await refFramesItem.getValue())[tabId]?.find((f) => f.frameId !== 0 && n >= f.first && n <= f.last);
+  if (!frame) {
+    const url = (await browser.tabs.get(tabId)).url || '';
+    return {
+      url,
+      exec: (options) => browser.scripting.executeScript({ ...options, target: { tabId } } as any) as any,
+      check: () => assertSameTarget(tabId, url),
+    };
+  }
+  if (isBlocked((await settingsItem.getValue()).blockedDomains, frame.url))
+    throw new CommandError(ErrorCode.DOMAIN_BLOCKED, `Domain ${new URL(frame.url).host} is blocked.`);
+  const target = frameTarget(tabId, frame);
+  return {
+    url: frame.url,
+    check: async () => {
+      const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => location.origin }).catch(() => []);
+      if (result !== frame.origin) throw originChanged();
+    },
+    exec: (options) =>
+      (browser.scripting.executeScript({ ...options, target } as any) as Promise<any>).catch(() => {
+        throw new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} is in a frame that reloaded or closed; take a new snapshot.`);
+      }),
+  };
+}
 export const originChanged = () =>
   new CommandError(ErrorCode.ORIGIN_CHANGED, 'The page changed to another site while waiting for approval; nothing was done. Take a new snapshot.');
 export async function assertSameTarget(tabId: number, url: string) {

@@ -1,6 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { pressKeyRef, probeKeyTarget } from '../../injected/actions';
-import { assertSameTarget, CommandError, originChanged, refNotFound, target } from './shared';
+import { CommandError, originChanged, refNotFound, resolveRef, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -8,12 +8,12 @@ import { bgText } from '../text';
 
 export default async function pressKey(p: { key: string; ref?: string; tabId?: number }) {
   const tabId = await target(p.tabId);
-  const tab = await browser.tabs.get(tabId);
-  const url = tab.url || '';
+  // Without a ref the key goes to the top page, which passes it on to a focused frame.
+  const frame = await resolveRef(tabId, p.ref ?? '0');
+  const url = frame.url;
   const host = new URL(url).host;
   const marker = crypto.randomUUID();
-  const [{ result: targetInfo = { missing: false, focusFailed: false, label: '', formField: false } } = {}] = await browser.scripting.executeScript({
-    target: { tabId },
+  const [{ result: targetInfo = { missing: false, focusFailed: false, label: '', formField: false } } = {}] = await frame.exec({
     func: probeKeyTarget,
     args: p.ref === undefined ? [marker] : [marker, p.ref],
   });
@@ -56,8 +56,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
           allowAlways: true,
         });
       } catch (error) {
-        await browser.scripting.executeScript({
-          target: { tabId },
+        await frame.exec({
           func: (token: string) =>
             document
               .querySelector(`[data-senda-key-target="${CSS.escape(token)}"]`)
@@ -66,13 +65,12 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         });
         throw error;
       }
-      await assertSameTarget(tabId, url);
+      await frame.check();
       approvedOrigin = new URL(url).origin;
     }
   }
-  await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
-  const [{ result } = {}] = await browser.scripting.executeScript({
-    target: { tabId },
+  await frame.exec({ files: ['/runner.js'] });
+  const [{ result } = {}] = await frame.exec({
     func: pressKeyRef,
     args: [p.key, marker, approvedOrigin],
   });

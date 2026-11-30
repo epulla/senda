@@ -3,9 +3,11 @@ export type FoundRef = { el: HTMLElement | null; reResolved?: true };
 // Runs via scripting.executeScript, so everything it uses must live inside the function.
 // With scopeRef, only that element's subtree is printed; null means the ref is stale.
 // Also installs globalThis.__sendaFindRef, the shared ref lookup for the other injected functions (same isolated world).
-export function snapshotPage(scopeRef?: string): string | null {
+// Refs start after offset (refs are unique across frames) and the last one is left in globalThis.__sendaLastRef.
+// Each child frame prints as a "\u0000frame:<index in window.frames>" line; the background fills in its own snapshot.
+export function snapshotPage(scopeRef?: string | null, offset = 0): string | null {
   const scope =
-    scopeRef === undefined
+    scopeRef == null
       ? document.body
       : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(scopeRef)}"]`) }) as FoundRef).el;
   if (!scope) return null;
@@ -26,7 +28,7 @@ export function snapshotPage(scopeRef?: string): string | null {
     (!el.matches('label') && el.getAttribute('tabindex') !== '-1' &&
       (['aria-label', 'aria-labelledby', 'title'].some((a) => el.getAttribute(a)?.trim()) ||
         [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim())));
-  let n = 0;
+  let n = offset;
   const refs = new Map<Element, number>();
   const candidates = 'a,button,input,select,textarea,summary,label,[role],[contenteditable],[onclick],[tabindex],table,ul,ol,dl,form,dialog';
   document
@@ -206,18 +208,11 @@ export function snapshotPage(scopeRef?: string): string | null {
     }
   };
   const frame = (el: Element, label: () => string, inline: boolean) => {
-    let body: HTMLElement | null | undefined;
-    try {
-      body = (el as HTMLIFrameElement).contentDocument?.body;
-    } catch {}
-    if (!body) return;
-    if (inline) return walk(body, label, true);
+    const index = [...Array(frames.length).keys()].find((i) => frames[i] === (el as HTMLIFrameElement).contentWindow);
+    // Frames inside inline text (e.g. a table cell) go after the page text instead.
+    if (inline || index === undefined) return;
     flush(label);
-    lines.push(`frame "${esc(el.getAttribute('title') || el.getAttribute('src') || '')}":`);
-    const at = lines.length;
-    walk(body, () => 'text', false);
-    flush(() => 'text');
-    for (let i = at; i < lines.length; i++) lines[i] = `  ${lines[i]}`;
+    lines.push(`\u0000frame:${index}`);
   };
   function visit(el: Element, label: () => string, inline: boolean) {
     const tag = el.localName;
@@ -276,6 +271,7 @@ export function snapshotPage(scopeRef?: string): string | null {
   if (scope === document.body) walk(scope, () => 'text', false);
   else visit(scope, () => 'text', false);
   flush(() => 'text');
+  (globalThis as any).__sendaLastRef = n;
   const out = lines.join('\n');
   return out.length > 50000 ? `${out.slice(0, 50000)}\n[truncated: snapshot over 50000 characters]` : out;
 }
@@ -311,4 +307,13 @@ export function settleDom(): Promise<boolean> {
     }
     observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
   });
+}
+// Where this frame sits under the top page (its index in window.frames at each level) and the last ref its snapshot stamped.
+export function frameInfo() {
+  const path: number[] = [];
+  for (let w: Window = window; w !== w.parent; w = w.parent) {
+    const siblings = w.parent.frames;
+    path.unshift([...Array(siblings.length).keys()].find((i) => siblings[i] === w) ?? -1);
+  }
+  return { path, origin: location.origin, url: location.href, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0 };
 }

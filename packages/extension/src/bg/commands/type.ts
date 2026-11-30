@@ -1,6 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { typeRef } from '../../injected/actions';
-import { assertSameTarget, CommandError, originChanged, refNotFound, target } from './shared';
+import { CommandError, originChanged, refNotFound, resolveRef, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -11,8 +11,8 @@ export default function type(p: { ref: string; text: string; submit?: boolean; t
 // Types into a field, or picks the option in a dropdown; selectOnly rejects anything but a dropdown.
 export async function fill(ref: string, text: string | string[], submit: boolean, tabIdParam: number | undefined, selectOnly: boolean) {
   const tabId = await target(tabIdParam);
-  const tab = await browser.tabs.get(tabId);
-  const url = tab.url || '';
+  const frame = await resolveRef(tabId, ref);
+  const url = frame.url;
   const host = new URL(url).host;
   const settings = await settingsItem.getValue();
   const strings = await bgText();
@@ -39,11 +39,10 @@ export async function fill(ref: string, text: string | string[], submit: boolean
       source: taint || undefined,
       allowAlways: true,
     });
-    await assertSameTarget(tabId, url);
+    await frame.check();
   }
-  await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
-  const [{ result } = {}] = await browser.scripting.executeScript({
-    target: { tabId },
+  await frame.exec({ files: ['/runner.js'] });
+  const [{ result } = {}] = await frame.exec({
     func: typeRef,
     args: [ref, text, submit, selectOnly, reason ? new URL(url).origin : ''],
   });
