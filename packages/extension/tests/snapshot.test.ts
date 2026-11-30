@@ -134,6 +134,13 @@ describe('snapshot refs and actions', () => {
     expect((globalThis as any).__sendaFindRef('2').el).toBe(edit);
     expect((globalThis as any).__sendaFindRef('3').el).toBe(forged);
   });
+  it('a scoped read with an outdated numbering returns null and stamps nothing', () => {
+    document.body.innerHTML = '<ul aria-label="Tasks"><li><button>Edit</button></li></ul>';
+    snapshotPage();
+    document.querySelector('li')!.append(Object.assign(document.createElement('button'), { textContent: 'New' }));
+    expect(snapshotPage('1', 0, 'outdated')).toBeNull();
+    expect(document.querySelectorAll('[data-senda-ref]')).toHaveLength(2);
+  });
   it('a click from before a newer full snapshot is stale', () => {
     snapshotPage();
     const before = frameInfo().generation;

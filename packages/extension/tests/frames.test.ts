@@ -259,3 +259,35 @@ it('a frame probe that never answers does not hold the snapshot past its deadlin
     vi.useRealTimers();
   }
 });
+
+it('after a renumbering whose map was never saved, a scoped read and the old ref both refuse instead of rebinding', async () => {
+  const state = await setup();
+  await state.refFramesItem.setValue({ 5: [{ ...frame(0, 'top', [], 'https://site.test'), generation: 'g1', ranges: [[1, 2]] }] });
+  const page = { generation: 'g2' };
+  vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func, args }: any) => {
+    if (func?.name === 'settleDom') return [{ result: false }];
+    if (func?.name === 'snapshotPage') return [{ result: args[2] === page.generation ? '[1] button "New"' : null }];
+    if (func?.name === 'clickRef') return [{ result: args[2] === page.generation ? {} : 'STALE' }];
+    return [{ result: func ? 'Send' : undefined }];
+  }) as any);
+  await expect((await import('../src/bg/commands/snapshot')).default({ ref: '1', tabId: 5 })).rejects.toMatchObject({ code: ErrorCode.REF_NOT_FOUND });
+  expect((await state.refFramesItem.getValue())[5]![0]!.generation).toBe('g1');
+  await expect((await import('../src/bg/commands/click')).default({ ref: '1', tabId: 5 })).rejects.toMatchObject({ code: ErrorCode.REF_NOT_FOUND });
+});
+
+it('a scoped read in a frame that never answers times out and claims nothing', async () => {
+  const state = await setup();
+  const published = [{ ...frame(0, 'top', [], 'https://site.test'), ranges: [[1, 2]] as [number, number][] }, { ...frame(7, 'widget', [0], 'https://widget.test'), ranges: [[3, 4]] as [number, number][] }];
+  await state.refFramesItem.setValue({ 5: published });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((() => new Promise(() => {})) as any);
+    const read = (await import('../src/bg/commands/snapshot')).default({ ref: '3', tabId: 5 });
+    const settled = expect(read).rejects.toMatchObject({ code: ErrorCode.TIMEOUT });
+    await vi.advanceTimersByTimeAsync(6000);
+    await settled;
+    expect((await state.refFramesItem.getValue())[5]).toEqual(published);
+  } finally {
+    vi.useRealTimers();
+  }
+});

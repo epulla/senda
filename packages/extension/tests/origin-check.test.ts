@@ -81,7 +81,8 @@ it.each([
   ['pressKeyRef', () => pressKeyRef('Enter', 'm', 'https://other.test')],
 ])('%s does nothing in a document of another origin', async (_, run) => {
   (globalThis as any).__sendaInput = { realClick: vi.fn(), markAction: vi.fn(), typeText: vi.fn(), pressKeyAction: vi.fn() };
-  document.body.innerHTML = '<input data-senda-ref="1" data-senda-key-target="m">';
+  document.body.innerHTML = '<input data-senda-ref="1">';
+  (globalThis as any).__sendaKeyTargets = { m: document.querySelector('input') };
   expect(await run()).toBe('ORIGIN_CHANGED');
   expect(Object.values((globalThis as any).__sendaInput).some((f: any) => f.mock.calls.length)).toBe(false);
 });

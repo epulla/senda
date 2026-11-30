@@ -1,6 +1,7 @@
 import { frameInfo, settleDom, snapshotPage } from '../../injected/snapshot';
 import { wrapExternal } from '../../core/snapshot-format';
-import { frameTarget, isBlocked, refNotFound, resolveRef, target } from './shared';
+import { ErrorCode } from '@senda/protocol';
+import { CommandError, frameTarget, isBlocked, refNotFound, resolveRef, target } from './shared';
 import { noteExternal, noteReads } from '../approvals';
 import { refFramesItem, settingsItem, type RefFrame } from '../state';
 const frameGone = (error: unknown) => /Frame with ID \d+ was removed/.test(String(error));
@@ -68,14 +69,23 @@ const saveFrames = (tabId: number, frames?: RefFrame[]) =>
   });
 const lastIssued = (frames: RefFrame[] = []) => Math.max(0, ...frames.flatMap((f) => f.ranges.map(([, last]) => last)));
 // After a scoped read the owning frame may have numbered new elements; those numbers (all above every issued ref) are its too.
-const claim = (tabId: number, frameId: number, info: { lastRef: number; generation: string } | undefined) =>
+// Only for the same document and numbering the frame was published with; anything else leaves the map as it is.
+const claim = (tabId: number, frameId: number, info: { lastRef: number; generation: string } | undefined, documentId?: string) =>
   editFrames((all) => {
     const owner = all[tabId]?.find((f) => f.frameId === frameId);
     const from = lastIssued(all[tabId]) + 1;
-    if (!owner || !info) return;
-    owner.generation = info.generation;
+    if (!owner || !info || info.generation !== owner.generation || (documentId && owner.documentId && documentId !== owner.documentId)) return;
     if (info.lastRef >= from) owner.ranges.push([from, info.lastRef]);
   });
+// A frame that doesn't answer in time fails the scoped read; a late answer is never used.
+const SCOPED_MS = 5000;
+const inTime = <T>(work: Promise<T>) =>
+  Promise.race([
+    work,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new CommandError(ErrorCode.TIMEOUT, 'The frame did not answer in time; take a new snapshot.')), SCOPED_MS),
+    ),
+  ]);
 // Fills each child frame's marker (or the end of its parent, for frames inside inline text) with that frame's own snapshot,
 // indented under "[iframe <origin>]", numbering its refs after every ref before it (top page first, then frames in page order),
 // and remembers each frame's refs for the ref commands.
@@ -173,10 +183,10 @@ async function frameScope(tabId: number, ref: string) {
   const owner = frames?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
   if (!owner) return undefined;
   const frame = await resolveRef(tabId, ref);
-  const [{ result } = {}] = await frame.exec({ func: snapshotPage, args: [ref, lastIssued(frames)] });
+  const [{ result } = {}] = await inTime(frame.exec({ func: snapshotPage, args: [ref, lastIssued(frames), owner.generation] }));
   if (typeof result !== 'string') throw refNotFound(ref);
-  const [{ result: after } = {}] = await frame.exec({ func: frameInfo });
-  await claim(tabId, owner.frameId, after);
+  const [{ result: after } = {}] = await inTime(frame.exec({ func: frameInfo }));
+  await claim(tabId, owner.frameId, after, owner.documentId);
   return { text: result.replace(MARKERS, '[iframe]'), host: hostOf(owner.url) || 'unknown' };
 }
 // An empty read may be a page still loading or one whose content the snapshot cannot reach (WhatsApp-style layouts, canvas).
@@ -203,7 +213,9 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
     await noteExternal(scoped.host, scoped.text);
     return { tabId, url: tab.url, title: tab.title, snapshot: wrapExternal(scoped.host, scoped.text) };
   }
-  const issued = lastIssued((await refFramesItem.getValue())[tabId]);
+  const published = (await refFramesItem.getValue())[tabId];
+  const issued = lastIssued(published);
+  const topGeneration = published?.find((f) => f.frameId === 0)?.generation ?? '';
   const deadline = Date.now() + 8000;
   const left = () => deadline - Date.now();
   let busy = false;
@@ -220,7 +232,7 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
           const [{ result: text, documentId } = {} as { result?: string | null; documentId?: string }] = await browser.scripting.executeScript({
             target: { tabId },
             func: snapshotPage,
-            args: p.ref === undefined ? [] : [p.ref, issued],
+            args: p.ref === undefined ? [] : [p.ref, issued, topGeneration],
           } as any);
           topDoc = documentId;
           return text as string | null | undefined;
@@ -244,7 +256,7 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
   // Each frame's text counts as read from its own site; addFrames adds the frames' parts.
   const parts = [{ host: origin, text: text.replace(MARKERS, '') }];
   if (p.ref !== undefined) {
-    if (result !== undefined) await claim(tabId, 0, await run(tabId, frameInfo)().catch(() => undefined));
+    if (result !== undefined) await claim(tabId, 0, await run(tabId, frameInfo)().catch(() => undefined), topDoc);
     text = text.replace(MARKERS, '[iframe]');
   } else if (result !== undefined) {
     const stitched = await addFrames(tabId, text, Math.max(deadline, Date.now() + 2000), parts, topDoc);

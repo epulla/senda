@@ -21,7 +21,8 @@ export function probeKeyTarget(marker: string, ref?: string, generation?: string
   referenced?.focus();
   const active = document.activeElement as HTMLElement;
   if (ref && active !== referenced) return { missing: false, focusFailed: true, label: '', formField: false };
-  active.setAttribute('data-senda-key-target', marker);
+  // The exact element stays in Senda's isolated world until pressKeyRef, out of the page's reach.
+  ((globalThis as any).__sendaKeyTargets ??= {})[marker] = active;
   const pageRoot = active === document.body || active === document.documentElement;
   const textInput = active.matches(
     'input:not([type]),input[type=text],input[type=search],input[type=url],input[type=tel],input[type=email],input[type=password],input[type=date],input[type=month],input[type=week],input[type=time],input[type=datetime-local],input[type=number]',
@@ -52,9 +53,11 @@ export function probeKeyTarget(marker: string, ref?: string, generation?: string
   };
 }
 export function pressKeyRef(key: string, marker: string, origin?: string, generation?: string | null): string {
+  const targets = ((globalThis as any).__sendaKeyTargets ?? {}) as Record<string, HTMLElement>;
+  const marked = targets[marker];
+  delete targets[marker];
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
   if (generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
-  const marked = document.querySelector<HTMLElement>(`[data-senda-key-target="${CSS.escape(marker)}"]`);
   if (!marked?.isConnected) return 'FOCUS_MOVED';
   const active = document.activeElement;
   const approvalFocused =
@@ -62,20 +65,16 @@ export function pressKeyRef(key: string, marker: string, origin?: string, genera
     (active.matches('senda-approval') || !!active.closest('senda-approval'));
   if (active !== marked) {
     if (active !== document.body && active !== document.documentElement && !approvalFocused) {
-      marked.removeAttribute('data-senda-key-target');
       return 'FOCUS_MOVED';
     }
     marked.focus();
     if (document.activeElement !== marked) {
-      marked.removeAttribute('data-senda-key-target');
       return 'FOCUS_MOVED';
     }
   }
   if (document.activeElement !== marked) {
-    marked.removeAttribute('data-senda-key-target');
     return 'FOCUS_MOVED';
   }
-  marked.removeAttribute('data-senda-key-target');
   (globalThis as any).__sendaInput.markAction(marked);
   return (globalThis as any).__sendaInput.pressKeyAction(key);
 }
@@ -153,6 +152,10 @@ export function probeFileInput(ref: string, token: string, generation?: string):
   if (input.matches(':disabled')) return { error: 'disabled' };
   ((globalThis as any).__sendaUploads ??= {})[token] = { input, parts: [] } satisfies Upload;
   return { multiple: input.multiple };
+}
+// Forgets a key target probeKeyTarget kept (when the key press won't happen).
+export function dropKeyTarget(marker: string): void {
+  delete (globalThis as any).__sendaKeyTargets?.[marker];
 }
 // Keeps one base64 piece of file number index as a Blob (the browser holds blob data outside the page's memory);
 // false (nothing kept) if this document is not the approved site or the upload was dropped.

@@ -7,7 +7,9 @@ export type FoundRef = { el: HTMLElement | null; reResolved?: true };
 // A scoped read keeps the refs already issued and numbers only new elements, after offset and every ref this frame issued,
 // so an issued ref never comes to mean another element.
 // Each child frame prints as a "\u0000frame:<index in window.frames>" line; the background fills in its own snapshot.
-export function snapshotPage(scopeRef?: string | null, offset = 0): string | null {
+// generation (scoped reads): the numbering the ref was published with; if the page now has another, the ref is stale (null).
+export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: string): string | null {
+  if (scopeRef != null && generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return null;
   const scope =
     scopeRef == null
       ? document.body
