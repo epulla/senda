@@ -30,7 +30,7 @@ test('adapter compact row opens detail with tools, export, import, and removal',
 
   await panel.getByRole('button', { name: '+ Add a shortcut' }).click();
   await panel.getByRole('button', { name: /Someone shared one with me/ }).click();
-  const input = panel.locator('input[type="file"]');
+  const input = panel.locator('input[type="file"][accept]');
   await input.setInputFiles({ name: 'fixturemoodle.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported)) });
   await expect(panel.getByRole('heading', { name: 'Import Fixture Moodle' })).toBeVisible();
   await panel.getByRole('button', { name: 'Continue', exact: true }).click();

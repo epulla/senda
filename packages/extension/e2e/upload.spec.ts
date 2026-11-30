@@ -13,7 +13,7 @@ const setup = async (mcp: Client, panel: Page, fixtureUrl: string, files: Record
     await panel.getByText('Settings', { exact: true }).click();
     await panel.getByRole('radio', { name: /Every click or typing/ }).check();
   }
-  await panel.locator('input[type=file]').setInputFiles(Object.entries(files).map(([name, text]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })));
+  await panel.locator('input[type=file][multiple]').setInputFiles(Object.entries(files).map(([name, text]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })));
   for (const name of Object.keys(files)) await expect(panel.getByText(name, { exact: true })).toBeVisible();
   const ids = Object.fromEntries((await call(mcp, 'browser_files')).data.map((f: { id: string; name: string }) => [f.name, f.id]));
   await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/upload.html` } });
