@@ -16,6 +16,7 @@ export async function fill(ref: string, text: string | string[], submit: boolean
   const host = new URL(url).host;
   const settings = await settingsItem.getValue();
   const strings = await bgText();
+  const where = frame.frame ? strings.approval.inFrame(host, frame.frame.pageHost) : host;
   const taint = await riskSource(settings.askBefore);
   const reason = needsApproval({
     action: 'type',
@@ -30,11 +31,12 @@ export async function fill(ref: string, text: string | string[], submit: boolean
   if (reason) {
     await requestApproval({
       kind: 'generic',
-      summary: selectOnly ? strings.approval.selectSummary(host) : strings.approval.typeSummary(host, submit),
+      summary: selectOnly ? strings.approval.selectSummary(where) : strings.approval.typeSummary(where, submit),
       host,
       url,
       tabId,
       ref,
+      frame: frame.frame,
       details: [[strings.approval.reasonLabel, reason]],
       source: taint || undefined,
       allowAlways: true,

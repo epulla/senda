@@ -25,6 +25,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
   if (p.key === 'Enter' || p.key === 'Space') {
     const settings = await settingsItem.getValue();
     const text = await bgText();
+    const where = frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host;
     const taint = await riskSource(settings.askBefore);
     const reason = needsApproval(
       {
@@ -45,12 +46,13 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         await requestApproval({
           kind: 'generic',
           summary: submitting
-            ? text.approval.typeSummary(host, true)
-            : text.approval.clickSummary(targetInfo.label || text.approval.element, host),
+            ? text.approval.typeSummary(where, true)
+            : text.approval.clickSummary(targetInfo.label || text.approval.element, where),
           host,
           url,
           tabId,
           ref: p.ref,
+          frame: frame.frame,
           details: [[text.approval.reasonLabel, reason]],
           source: taint || undefined,
           allowAlways: true,

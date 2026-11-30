@@ -20,7 +20,7 @@ export const adaptersItem = storage.defineItem<
 export const draftsItem = storage.defineItem<
   Record<string, { adapter: Adapter; updated_at: string; pending: boolean; test?: string; source?: Adapter['source'] }>
 >('local:drafts', { fallback: {} });
-export type ApprovalCard = { id: string; kind: 'generic'|'adapter'; summary: string; host: string; url?: string; tabId?: number; ref?: string; details?: [string, string][]; source?: string; allowAlways: boolean; created_at: string };
+export type ApprovalCard = { id: string; kind: 'generic'|'adapter'; summary: string; host: string; url?: string; tabId?: number; ref?: string; frame?: { frameId: number; documentId?: string }; details?: [string, string][]; source?: string; allowAlways: boolean; created_at: string };
 export const approvalsItem = storage.defineItem<Record<string, ApprovalCard & { answer?: 'allow'|'deny'|'always' }>>('session:approvals', { fallback: {} });
 export const settingsItem = storage.defineItem<{
   askBefore: 'never' | 'destructive' | 'changes' | 'everything';

@@ -192,6 +192,7 @@ export const es: Text = {
     typeSummary: (host: string, submit: boolean) =>
       `Tu IA quiere escribir en ${host}${submit ? ' y enviar el formulario' : ''}.`,
     selectSummary: (host: string) => `Tu IA quiere elegir una opción en ${host}.`,
+    inFrame: (frameHost: string, pageHost: string) => `${frameHost} (dentro de ${pageHost})`,
     navigateSummary: (host: string) => `Tu IA quiere abrir ${host}.`,
     element: 'un elemento',
     reasonLabel: 'Motivo',

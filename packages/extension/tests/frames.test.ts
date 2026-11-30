@@ -72,3 +72,22 @@ it.each(Object.keys(commands).flatMap((name) => [[name, 'live'], [name, 'reloade
   expect(targets.length).toBeGreaterThan(0);
   expect(targets.every((t) => JSON.stringify(t) === JSON.stringify({ tabId: 5, documentIds: ['widget'] }))).toBe(true);
 });
+
+it.each([
+  ['site.test', true],
+  ['widget.test', false],
+])('approval for a frame ref uses the frame site (always-allowed: %s → card %s)', async (always, card) => {
+  const state = await setup();
+  await state.settingsItem.setValue({ askBefore: 'changes', allowedDomains: [], blockedDomains: [], alwaysSites: [always] });
+  await state.refFramesItem.setValue({ 5: [{ ...frame(7, 'widget', [0], 'https://widget.test'), first: 3, last: 4 }] });
+  vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func }: any) => [
+    { result: func?.name === 'clickRef' ? {} : func ? (func.toString().includes('location.origin') ? 'https://widget.test' : 'Pay') : undefined },
+  ]) as any);
+  const { requestApproval } = await import('../src/bg/approvals');
+  vi.mocked(requestApproval).mockClear();
+  await (await import('../src/bg/commands/click')).default({ ref: '3', tabId: 5 });
+  if (!card) return expect(requestApproval).not.toHaveBeenCalled();
+  expect(requestApproval).toHaveBeenCalledWith(
+    expect.objectContaining({ host: 'widget.test', url: 'https://widget.test/', frame: { frameId: 7, documentId: 'widget', pageHost: 'site.test' }, summary: expect.stringContaining('widget.test (inside site.test)') }),
+  );
+});

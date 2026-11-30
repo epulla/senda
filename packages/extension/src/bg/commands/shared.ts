@@ -25,7 +25,11 @@ export const frameTarget = (tabId: number, frame: Pick<RefFrame, 'frameId' | 'do
 type Exec = (options: { func: (...args: any[]) => unknown; args?: unknown[] } | { files: string[] }) => Promise<Array<{ result?: any }>>;
 // The frame that owns a ref in the tab's last snapshot (the top page unless a child frame's range holds it), with a runner for scripts there.
 // check() runs after an approval: it throws ORIGIN_CHANGED if that frame is gone or shows another site.
-export async function resolveRef(tabId: number, ref: string): Promise<{ url: string; exec: Exec; check: () => Promise<void> }> {
+// frame is set only for a child frame, with the top page's host for the approval card.
+export async function resolveRef(
+  tabId: number,
+  ref: string,
+): Promise<{ url: string; exec: Exec; check: () => Promise<void>; frame?: { frameId: number; documentId?: string; pageHost: string } }> {
   const n = Number(ref);
   const frame = (await refFramesItem.getValue())[tabId]?.find((f) => f.frameId !== 0 && n >= f.first && n <= f.last);
   if (!frame) {
@@ -41,6 +45,7 @@ export async function resolveRef(tabId: number, ref: string): Promise<{ url: str
   const target = frameTarget(tabId, frame);
   return {
     url: frame.url,
+    frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
     check: async () => {
       const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => location.origin }).catch(() => []);
       if (result !== frame.origin) throw originChanged();

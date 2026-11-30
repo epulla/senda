@@ -35,11 +35,12 @@ export default async function click(p: { ref: string; tabId?: number }) {
   if (reason) {
     await requestApproval({
       kind: 'generic',
-      summary: text.approval.clickSummary(label || text.approval.element, host),
+      summary: text.approval.clickSummary(label || text.approval.element, frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host),
       host,
       url,
       tabId,
       ref: p.ref,
+      frame: frame.frame,
       details: [[text.approval.reasonLabel, reason]],
       source: taint || undefined,
       allowAlways: true,

@@ -10,7 +10,7 @@ import {
   openedTabsItem,
   type ApprovalCard,
 } from './state';
-import { CommandError } from './commands/shared';
+import { CommandError, frameTarget } from './commands/shared';
 import { listAgentIds } from './agent-tabs';
 import { stopConnection, waitForReplies } from './connection';
 import { looksLikeInjection } from '../core/injection';
@@ -30,22 +30,21 @@ async function showOnPage(card: ApprovalCard) {
   if (card.tabId === undefined) return;
   const t = await bgText();
   const always = card.allowAlways && !card.source ? t.sidepanel.alwaysOn(card.host) : undefined;
+  const page = { id: card.id, summary: card.summary, url: card.url, details: card.details, source: card.source, ref: card.ref, always };
+  const text = {
+    title: t.approval.pageTitle,
+    allow: t.sidepanel.allow,
+    deny: t.sidepanel.deny,
+    openPanel: t.approval.openPanel,
+    readFrom: card.source ? t.sidepanel.readFrom(card.source) : undefined,
+  };
   await browser.scripting
-    .executeScript({
-      target: { tabId: card.tabId },
-      func: showApprovalCard,
-      args: [
-        { id: card.id, summary: card.summary, url: card.url, details: card.details, source: card.source, ref: card.ref, always },
-        {
-          title: t.approval.pageTitle,
-          allow: t.sidepanel.allow,
-          deny: t.sidepanel.deny,
-          openPanel: t.approval.openPanel,
-          readFrom: card.source ? t.sidepanel.readFrom(card.source) : undefined,
-        },
-      ],
-    })
+    .executeScript({ target: { tabId: card.tabId }, func: showApprovalCard, args: [card.frame ? { ...page, ref: undefined } : page, text] })
     .catch(() => undefined);
+  if (card.frame)
+    await browser.scripting
+      .executeScript({ target: frameTarget(card.tabId, card.frame), func: showApprovalCard, args: [{ ...page, highlightOnly: true }, text] })
+      .catch(() => undefined);
 }
 export function watchPageAnswers() {
   browser.runtime.onMessage.addListener((message: any, sender) => {
@@ -122,7 +121,7 @@ export async function requestApproval(card: Omit<ApprovalCard, 'id' | 'created_a
   } finally {
     browser.tabs.onUpdated.removeListener(reshow);
     if (card.tabId !== undefined)
-      void browser.scripting.executeScript({ target: { tabId: card.tabId }, func: hideApprovalCard, args: [id] }).catch(() => undefined);
+      void browser.scripting.executeScript({ target: { tabId: card.tabId, allFrames: !!card.frame }, func: hideApprovalCard, args: [id] }).catch(() => undefined);
     const current = await approvalsItem.getValue();
     delete current[id];
     await approvalsItem.setValue(current);
