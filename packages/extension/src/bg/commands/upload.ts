@@ -1,6 +1,7 @@
 import { ErrorCode } from '@senda/protocol';
-import { attachFiles, probeFileInput, receiveChunk } from '../../injected/actions';
-import { CommandError, originChanged, refNotFound, resolveRef, target } from './shared';
+import { attachFiles, dropUpload, probeFileInput, receiveChunk } from '../../injected/actions';
+import { CommandError, isBlocked, originChanged, refNotFound, resolveRef, target } from './shared';
+import { isAgentTab } from '../agent-tabs';
 import { needsApproval } from '../../core/approvals';
 import { fileSize } from '../../core/files';
 import { requestApproval, riskSource } from '../approvals';
@@ -16,16 +17,39 @@ const base64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
+// Files an upload is using right now, so two calls can't attach the same file.
+const inFlight = new Set<string>();
+const removed = () => new CommandError(ErrorCode.INVALID_PARAMS, 'The user removed a file from Senda (or it expired); call browser_files again.');
+
 export default async function upload(p: { ref: string; fileIds: string[]; tabId?: number }) {
   const tabId = await target(p.tabId);
-  const stored = await fileStore.list();
-  const files = p.fileIds.map((id) => stored.find((file) => file.id === id));
+  if (p.fileIds.some((id) => inFlight.has(id)))
+    throw new CommandError(ErrorCode.INVALID_PARAMS, 'A file is already being attached by another call; wait for it to finish.');
+  p.fileIds.forEach((id) => inFlight.add(id));
+  try {
+    return await attach(p, tabId);
+  } finally {
+    p.fileIds.forEach((id) => inFlight.delete(id));
+  }
+}
+
+async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
+  const current = async () => {
+    const stored = await fileStore.list();
+    return p.fileIds.map((id) => stored.find((file) => file.id === id));
+  };
+  const files = await current();
   if (files.some((file) => !file))
     throw new CommandError(ErrorCode.INVALID_PARAMS, 'Unknown file id; call browser_files for the files the user added in the Senda side panel.');
   const picked = files as NonNullable<(typeof files)[number]>[];
   const frame = await resolveRef(tabId, p.ref);
   const url = frame.url;
   const origin = new URL(url).origin;
+  const blocked = async () => {
+    if (isBlocked((await settingsItem.getValue()).blockedDomains, url))
+      throw new CommandError(ErrorCode.DOMAIN_BLOCKED, `Domain ${new URL(url).host} is blocked.`);
+  };
+  await blocked();
   const token = crypto.randomUUID();
   const [{ result: probe } = {}] = await frame.exec({ func: probeFileInput, args: [p.ref, token] });
   if (!probe || probe.error === 'missing') throw refNotFound(p.ref);
@@ -34,55 +58,67 @@ export default async function upload(p: { ref: string; fileIds: string[]; tabId?
   if (probe.error === 'ambiguous')
     throw new CommandError(ErrorCode.INVALID_PARAMS, `Ref ${p.ref} is near several file fields; use the ref of the field itself (snapshot shows "(file)" or "(file, hidden)").`);
   if (probe.error) throw new CommandError(ErrorCode.INVALID_PARAMS, `The file field is disabled. ${MANUAL}`);
-  if (picked.length > 1 && !probe.multiple)
-    throw new CommandError(ErrorCode.INVALID_PARAMS, 'This field takes one file; pass one file id.');
-  const settings = await settingsItem.getValue();
-  const text = await bgText();
-  const taint = await riskSource(settings.askBefore);
-  const reason = needsApproval(
-    {
-      action: 'upload',
-      url,
-      visitedHosts: await visitedHostsItem.getValue(),
-      allowedDomains: settings.allowedDomains,
-      alwaysSites: settings.alwaysSites,
-      askBefore: settings.askBefore,
-      tainted: !!taint,
-    },
-    text.approval,
-  );
-  if (reason) {
-    const host = new URL(url).host;
-    await requestApproval({
-      kind: 'generic',
-      summary: text.approval.uploadSummary(
-        picked.map((file) => `${file.name} (${fileSize(file.size)})`).join(', '),
-        frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host,
-      ),
-      host,
-      url,
-      tabId,
-      ref: p.ref,
-      frame: frame.frame,
-      details: [[text.approval.reasonLabel, reason]],
-      source: taint || undefined,
-      allowAlways: true,
-    });
-    await frame.check();
-  }
-  for (const [index, file] of picked.entries())
-    for (let at = 0; at < file.size; at += CHUNK) {
-      const bytes = new Uint8Array(await file.blob.slice(at, at + CHUNK).arrayBuffer());
-      const [{ result: kept } = {}] = await frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] });
-      if (!kept) throw originChanged();
+  try {
+    if (picked.length > 1 && !probe.multiple)
+      throw new CommandError(ErrorCode.INVALID_PARAMS, 'This field takes one file; pass one file id.');
+    const settings = await settingsItem.getValue();
+    const text = await bgText();
+    const taint = await riskSource(settings.askBefore);
+    const reason = needsApproval(
+      {
+        action: 'upload',
+        url,
+        visitedHosts: await visitedHostsItem.getValue(),
+        allowedDomains: settings.allowedDomains,
+        alwaysSites: settings.alwaysSites,
+        askBefore: settings.askBefore,
+        tainted: !!taint,
+      },
+      text.approval,
+    );
+    if (reason) {
+      const host = new URL(url).host;
+      await requestApproval({
+        kind: 'generic',
+        summary: text.approval.uploadSummary(
+          picked.map((file) => `${file.name} (${fileSize(file.size)})`).join(', '),
+          frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host,
+        ),
+        host,
+        url,
+        tabId,
+        ref: p.ref,
+        frame: frame.frame,
+        details: [[text.approval.reasonLabel, reason]],
+        source: taint || undefined,
+        allowAlways: true,
+      });
+      await frame.check();
     }
-  const [{ result } = {}] = await frame.exec({
-    func: attachFiles,
-    args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt }))],
-  });
-  if (result?.error === 'ORIGIN_CHANGED') throw originChanged();
-  if (!result || 'error' in result)
-    throw new CommandError(ErrorCode.INVALID_PARAMS, `The page did not take the file(s); it may only accept drag and drop. ${MANUAL}`);
-  await fileStore.remove(p.fileIds);
-  return { tabId, accepted: result.accepted };
+    // Anything may have changed while the card was open: settings, the tab's group, the files themselves.
+    await blocked();
+    if (!(await isAgentTab(tabId))) throw new CommandError(ErrorCode.DENIED_BY_USER, 'The tab left the 🤖 MCP group; nothing was attached.');
+    if ((await current()).some((file) => !file)) throw removed();
+    for (const [index, file] of picked.entries())
+      for (let at = 0; at < file.size; at += CHUNK) {
+        const bytes = new Uint8Array(await file.blob.slice(at, at + CHUNK).arrayBuffer());
+        const [{ result: kept } = {}] = await frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] });
+        if (!kept) throw originChanged();
+      }
+    if ((await current()).some((file) => !file)) throw removed();
+    const [{ result } = {}] = await frame.exec({
+      func: attachFiles,
+      args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt }))],
+    });
+    if (result?.error === 'ORIGIN_CHANGED') throw originChanged();
+    if (result?.error === 'missing')
+      throw new CommandError(ErrorCode.REF_NOT_FOUND, `The file field changed or went away; take a new snapshot. ${MANUAL}`);
+    if (!result || 'error' in result)
+      throw new CommandError(ErrorCode.INVALID_PARAMS, `The page did not take the file(s); it may only accept drag and drop. ${MANUAL}`);
+    await fileStore.remove(p.fileIds);
+    return { tabId, accepted: result.accepted };
+  } catch (error) {
+    await frame.exec({ func: dropUpload, args: [token] }).catch(() => undefined);
+    throw error;
+  }
 }

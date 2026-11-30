@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest';
-import { attachFiles, probeFileInput, receiveChunk } from '../src/injected/actions';
+import { attachFiles, dropUpload, probeFileInput, receiveChunk } from '../src/injected/actions';
 import { snapshotPage } from '../src/injected/snapshot';
 
 it.each([
@@ -12,10 +12,11 @@ it.each([
   ['two in its form', '<form><button data-senda-ref="1">Attach</button><input type="file"><input type="file"></form>', { error: 'ambiguous' }],
   ['none in its form', '<form><button data-senda-ref="1">Attach</button></form><input type="file">', { error: 'none' }],
   ['a disabled one', '<input type="file" id="f" disabled data-senda-ref="1">', { error: 'disabled' }],
+  ['an unrelated button', '<div><button data-senda-ref="1">Other</button></div><input type="file">', { error: 'none' }],
 ])('resolves %s', (_, html, expected) => {
   document.body.innerHTML = html;
   expect(probeFileInput('1', 't')).toEqual(expected);
-  if ('multiple' in expected) expect(document.querySelector('[data-senda-upload="t"]')?.id).toBe('f');
+  if ('multiple' in expected) expect((globalThis as any).__sendaUploads.t.input.id).toBe('f');
 });
 
 it('snapshot gives hidden file inputs a ref', () => {
@@ -26,14 +27,43 @@ it('snapshot gives hidden file inputs a ref', () => {
   expect(snapshotPage()).toBe('[1] button "Attach"\n[2] input "Timesheet" (file, hidden)');
 });
 
-it('puts received bytes into the marked field and fires change; another site gets nothing', async () => {
-  document.body.innerHTML = '<input type="file" multiple data-senda-upload="t">';
+const pick = (token: string, data: string) => {
+  expect(receiveChunk(token, self.origin, 0, btoa(data))).toBe(true);
+  return attachFiles(token, self.origin, [{ name: `${token}.txt`, type: 'text/plain', lastModified: 1 }]);
+};
+
+it('puts received bytes into the picked field and fires change; another site gets nothing', async () => {
+  document.body.innerHTML = '<input type="file" data-senda-ref="1">';
   const input = document.querySelector('input')!;
   const changed = vi.fn();
   input.addEventListener('change', changed);
+  probeFileInput('1', 't');
   expect(receiveChunk('t', 'https://other.test', 0, btoa('hi'))).toBe(false);
-  expect(receiveChunk('t', self.origin, 0, btoa('hi'))).toBe(true);
-  expect(attachFiles('t', self.origin, [{ name: 'a.txt', type: 'text/plain', lastModified: 1 }])).toEqual({ accepted: ['a.txt'] });
+  expect(pick('t', 'hi')).toEqual({ accepted: ['t.txt'] });
   expect(await input.files![0]!.text()).toBe('hi');
   expect(changed).toHaveBeenCalledOnce();
+});
+
+it('keeps overlapping uploads to their own fields and never follows a replaced field', async () => {
+  document.body.innerHTML = '<input type="file" data-senda-ref="1"><input type="file" data-senda-ref="2">';
+  const [a, b] = document.querySelectorAll('input');
+  probeFileInput('1', 'a');
+  probeFileInput('2', 'b');
+  expect(pick('b', 'bee')).toEqual({ accepted: ['b.txt'] });
+  expect(pick('a', 'ay')).toEqual({ accepted: ['a.txt'] });
+  expect([await a!.files![0]!.text(), await b!.files![0]!.text()]).toEqual(['ay', 'bee']);
+  probeFileInput('1', 'c');
+  a!.replaceWith(Object.assign(document.createElement('input'), { type: 'file' }));
+  expect(pick('c', 'x')).toEqual({ error: 'missing' });
+});
+
+it('stages pieces as Blobs and drops a pending upload with its bytes', () => {
+  document.body.innerHTML = '<input type="file" data-senda-ref="1">';
+  probeFileInput('1', 'd');
+  receiveChunk('d', self.origin, 0, btoa('x'));
+  // Staged as Blobs, so the decoded bytes of earlier pieces aren't kept in page memory.
+  expect((globalThis as any).__sendaUploads.d.parts[0][0]).toBeInstanceOf(Blob);
+  dropUpload('d');
+  expect(receiveChunk('d', self.origin, 0, btoa('x'))).toBe(false);
+  expect((globalThis as any).__sendaUploads.d).toBeUndefined();
 });

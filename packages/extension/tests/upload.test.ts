@@ -6,24 +6,33 @@ import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null) }));
 
-const run = async (probe: unknown, { kept = true, names = 2 } = {}) => {
+type State = typeof import('../src/bg/state');
+const run = async (
+  probe: unknown,
+  { kept = true, names = 2, blocked = [] as string[], during = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>) } = {},
+) => {
   stubBrowserWithoutTabGroups();
   vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({ id: 5, url: 'https://site.test/form' } as any);
   (await import('../src/bg/agent-tabs')).trackAgentTab(5);
   const state = await import('../src/bg/state');
-  await state.settingsItem.setValue({ askBefore: 'changes', allowedDomains: [], blockedDomains: [], alwaysSites: [] });
+  await state.settingsItem.setValue({ askBefore: 'changes', allowedDomains: [], blockedDomains: blocked, alwaysSites: [] });
   for (const file of await state.fileStore.list()) await state.fileStore.remove([file.id]);
   await state.fileStore.add([new File(['hello'], 'a.txt'), new File(['xy'], 'b.csv')]);
   const ids = (await state.fileStore.list()).sort((x, y) => x.name.localeCompare(y.name)).map((f) => f.id).slice(0, names);
   const chunks: unknown[] = [];
+  const calls: string[] = [];
+  const { requestApproval } = await import('../src/bg/approvals');
+  vi.mocked(requestApproval).mockReset().mockImplementation(async () => (await during?.(state, ids), 'allow'));
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func, args }: any) => {
+    calls.push(func.name);
     if (func.name === 'probeFileInput') return [{ result: probe }];
     if (func.name === 'receiveChunk') return chunks.push(args), [{ result: kept }];
     if (func.name === 'attachFiles') return [{ result: { accepted: args[2].map((f: { name: string }) => f.name) } }];
     return [{ result: 'https://site.test' }];
   }) as any);
-  const result = (await import('../src/bg/commands/upload')).default({ ref: '4', fileIds: ids, tabId: 5 });
-  return { result, chunks, left: async () => (await state.fileStore.list()).length };
+  const upload = (await import('../src/bg/commands/upload')).default;
+  const result = upload({ ref: '4', fileIds: ids, tabId: 5 });
+  return { result, chunks, calls, upload, ids, left: async () => (await state.fileStore.list()).length };
 };
 beforeEach(() => vi.restoreAllMocks());
 
@@ -47,4 +56,31 @@ it.each([
   const { result, left } = await run(probe, options);
   await expect(result).rejects.toMatchObject({ code });
   expect(await left()).toBe(2);
+});
+
+it.each([
+  ['the user removed a file', async (state: State, ids: string[]) => state.fileStore.remove([ids[0]!]), ErrorCode.INVALID_PARAMS, 1],
+  ['the site got blocked', async (state: State) => state.settingsItem.setValue({ ...(await state.settingsItem.getValue()), blockedDomains: ['site.test'] }), ErrorCode.DOMAIN_BLOCKED, 2],
+  ['the tab left the agent group', async () => (await import('../src/bg/agent-tabs')).untrackAgentTab(5), ErrorCode.DENIED_BY_USER, 2],
+])('attaches nothing when, during approval, %s', async (_, during, code, left) => {
+  const run_ = await run({ multiple: true }, { during });
+  await expect(run_.result).rejects.toMatchObject({ code });
+  expect(run_.calls).not.toContain('attachFiles');
+  expect(run_.calls).toContain('dropUpload');
+  expect(await run_.left()).toBe(left);
+});
+
+it('refuses a blocked site before touching the page', async () => {
+  const { result, calls } = await run({ multiple: true }, { blocked: ['site.test'] });
+  await expect(result).rejects.toMatchObject({ code: ErrorCode.DOMAIN_BLOCKED });
+  expect(calls).toEqual([]);
+});
+
+it('refuses a second call for a file that is still being attached', async () => {
+  let release: (() => void) | undefined;
+  const { result, upload, ids } = await run({ multiple: true }, { during: () => new Promise<void>((resolve) => (release = resolve)) });
+  await vi.waitFor(() => expect(release).toBeDefined());
+  await expect(upload({ ref: '4', fileIds: [ids[0]!], tabId: 5 })).rejects.toThrow('already being attached');
+  release!();
+  await expect(result).resolves.toMatchObject({ accepted: ['a.txt', 'b.csv'] });
 });

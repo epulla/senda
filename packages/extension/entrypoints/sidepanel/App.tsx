@@ -31,7 +31,12 @@ function Files() {
   const [changed] = useItem(filesChangedItem);
   const [files, setFiles] = useState<StoredFile[]>([]);
   const picker = useRef<HTMLInputElement>(null);
-  useEffect(() => void fileStore.list().then(setFiles), [changed]);
+  const [error, setError] = useState('');
+  const attempt = (work: Promise<unknown>, failed: string) => {
+    setError('');
+    work.catch(() => setError(failed));
+  };
+  useEffect(() => attempt(fileStore.list().then(setFiles), t.filesReadFailed), [changed]);
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -50,10 +55,15 @@ function Files() {
           onChange={(event) => {
             const picked = [...(event.target.files ?? [])];
             event.target.value = '';
-            if (picked.length) void fileStore.add(picked);
+            if (picked.length) attempt(fileStore.add(picked), t.filesAddFailed);
           }}
         />
       </div>
+      {error && (
+        <p role="alert" className="text-error-text">
+          {error}
+        </p>
+      )}
       {files.length === 0 ? (
         <p className="text-muted">{t.noFiles}</p>
       ) : (
@@ -64,7 +74,7 @@ function Files() {
               <span className="text-xs text-muted">{fileSize(file.size)}</span>
               <button
                 type="button"
-                onClick={() => void fileStore.remove([file.id])}
+                onClick={() => attempt(fileStore.remove([file.id]), t.filesRemoveFailed)}
                 className="btn btn-ghost size-7 !p-0"
                 aria-label={t.removeFile(file.name)}
                 title={t.removeFile(file.name)}

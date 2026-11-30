@@ -128,50 +128,50 @@ export function scrollPage(dx = 0, dy = 600, ref?: string): { reResolved?: true 
   el.scrollIntoView({ block: 'center' });
   return reResolved ? { reResolved } : {};
 }
+// Pending uploads live in this isolated world, out of the page's reach: the exact field picked before approval and the bytes so far.
+type Upload = { input: HTMLInputElement; parts: Blob[][] };
 // The file input a ref stands for: the input itself, or the button/label/area that opens it (label target, aria-controls,
-// the one file input inside it, or the one in its nearest form or container). Marks it with token for attachFiles.
+// the one file input inside it, or the one in its form, else in its parent). Remembers it under token for attachFiles.
 export function probeFileInput(ref: string, token: string): { error: 'missing' | 'none' | 'ambiguous' | 'disabled' } | { multiple: boolean } {
   const { el } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
   if (!el) return { error: 'missing' };
   const isFile = (node: Element | null | undefined): node is HTMLInputElement => node instanceof HTMLInputElement && node.type === 'file';
   const byId = (id: string | null) => (id ? document.getElementById(id) : null);
   const inside = el.querySelectorAll('input[type=file]');
-  let input = [el, el.localName === 'label' ? byId(el.getAttribute('for')) : null, byId(el.getAttribute('aria-controls')), inside.length === 1 ? inside[0] : null].find(isFile);
-  if (!input && inside.length > 1) return { error: 'ambiguous' };
-  for (let up = el.parentElement; !input && up; up = up.parentElement) {
-    const found = up.querySelectorAll('input[type=file]');
-    if (found.length > 1) return { error: 'ambiguous' };
-    if (found.length === 1) input = found[0] as HTMLInputElement;
-    if (up.localName === 'form') break;
-  }
-  if (!input) return { error: 'none' };
+  const near = (el.closest('form') ?? el.parentElement)?.querySelectorAll('input[type=file]') ?? [];
+  const input = [el, el.localName === 'label' ? byId(el.getAttribute('for')) : null, byId(el.getAttribute('aria-controls')), inside.length === 1 ? inside[0] : null].find(isFile)
+    ?? (inside.length === 0 && near.length === 1 ? (near[0] as HTMLInputElement) : undefined);
+  if (!input) return { error: inside.length > 1 || near.length > 1 ? 'ambiguous' : 'none' };
   if (input.disabled) return { error: 'disabled' };
-  document.querySelectorAll('[data-senda-upload]').forEach((node) => node.removeAttribute('data-senda-upload'));
-  input.setAttribute('data-senda-upload', token);
+  ((globalThis as any).__sendaUploads ??= {})[token] = { input, parts: [] } satisfies Upload;
   return { multiple: input.multiple };
 }
-// Keeps one base64 piece of file number index for attachFiles; false (nothing kept) if this document is not the approved site.
+// Keeps one base64 piece of file number index as a Blob (the browser holds blob data outside the page's memory);
+// false (nothing kept) if this document is not the approved site or the upload was dropped.
 export function receiveChunk(token: string, origin: string, index: number, data: string): boolean {
-  if (self.origin !== origin || origin === 'null') return false;
-  const uploads = ((globalThis as any).__sendaUploads ??= {}) as Record<string, Uint8Array[][]>;
-  ((uploads[token] ??= [])[index] ??= []).push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
+  const upload = ((globalThis as any).__sendaUploads ?? {})[token] as Upload | undefined;
+  if (self.origin !== origin || origin === 'null' || !upload) return false;
+  (upload.parts[index] ??= []).push(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
   return true;
 }
-// Puts the received files into the input probeFileInput marked and fires input + change, like a user pick. Never submits.
+// Forgets a pending upload and its bytes (after a failure or abort).
+export function dropUpload(token: string): void {
+  delete (globalThis as any).__sendaUploads?.[token];
+}
+// Puts the received files into the field probeFileInput picked and fires input + change, like a user pick. Never submits.
 export function attachFiles(
   token: string,
   origin: string,
   files: Array<{ name: string; type: string; lastModified: number }>,
 ): { accepted: string[] } | { error: 'ORIGIN_CHANGED' | 'missing' | 'rejected' } {
-  const uploads = (globalThis as any).__sendaUploads as Record<string, Uint8Array[][]> | undefined;
-  const parts = uploads?.[token] ?? [];
+  const uploads = (globalThis as any).__sendaUploads as Record<string, Upload> | undefined;
+  const upload = uploads?.[token];
   delete uploads?.[token];
   if (self.origin !== origin || origin === 'null') return { error: 'ORIGIN_CHANGED' };
-  const input = document.querySelector<HTMLInputElement>(`input[type=file][data-senda-upload="${CSS.escape(token)}"]`);
-  if (!input) return { error: 'missing' };
-  input.removeAttribute('data-senda-upload');
+  const input = upload?.input;
+  if (!input?.isConnected || input.type !== 'file' || input.disabled || (files.length > 1 && !input.multiple)) return { error: 'missing' };
   const transfer = new DataTransfer();
-  files.forEach((file, i) => transfer.items.add(new File((parts[i] ?? []) as BlobPart[], file.name, { type: file.type, lastModified: file.lastModified })));
+  files.forEach((file, i) => transfer.items.add(new File(upload!.parts[i] ?? [], file.name, { type: file.type, lastModified: file.lastModified })));
   input.files = transfer.files;
   // Read back before the events: pages that upload on change often clear the field right away.
   const accepted = [...(input.files ?? [])].map((file) => file.name);
