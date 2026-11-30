@@ -2,7 +2,9 @@ import { test, expect } from './fixtures';
 
 test('only tabs in the 🤖 MCP group are controlled, and Stop everything preserves user tabs', async ({ context, mcp, fixtureUrl, openSidepanel }) => {
   const worker = context.serviceWorkers()[0]!;
-  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/chat.html` } });
+  // A failed first navigation used to surface only later as an unrelated timeout; fail here with its message.
+  const opened = await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/chat.html` } });
+  expect(opened.isError, JSON.stringify(opened.content)).toBeFalsy();
   const userPage = await context.newPage();
   await userPage.goto(`${fixtureUrl}/site/mail.html`);
   const userTabId = await worker.evaluate(async (url) => {
