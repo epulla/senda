@@ -118,7 +118,7 @@ it('attaches nothing once a file is past 24 hours, even before the purge runs', 
   expect(await left()).toBe(2);
 });
 
-it('a removal during the attach waits for it, and a failed list update still reports the attach', async () => {
+it('a removal during the attach waits for it, and a failed list refresh is not reported as a failure', async () => {
   let removal: Promise<void> | undefined;
   let removedEarly = false;
   const { result, left } = await run({ multiple: true }, {
@@ -129,8 +129,20 @@ it('a removal during the attach waits for it, and a failed list update still rep
     },
   });
   let attachedYet = false;
-  await expect(result.then((r) => ((attachedYet = true), r))).resolves.toMatchObject({ accepted: ['a.txt', 'b.csv'], warning: expect.stringContaining("couldn't delete") });
+  const attached = await result.then((r) => ((attachedYet = true), r));
+  expect(attached).toEqual({ tabId: 5, accepted: ['a.txt', 'b.csv'] });
   await removal;
   expect(removedEarly).toBe(false);
   expect(await left()).toBe(0);
+});
+
+it('a removal that starts just before the final step wins: nothing reaches the page', async () => {
+  let removal: Promise<void> | undefined;
+  const { result, calls, left } = await run({ multiple: true }, {
+    onChunk: async (state, ids) => void (removal ??= state.fileStore.remove([ids[0]!])),
+  });
+  await expect(result).rejects.toMatchObject({ code: ErrorCode.INVALID_PARAMS });
+  await removal;
+  expect(calls).not.toContain('attachFiles');
+  expect(await left()).toBe(1);
 });

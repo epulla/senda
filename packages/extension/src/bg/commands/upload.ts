@@ -109,9 +109,9 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
         const [{ result: kept } = {}] = await frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] });
         if (!kept) throw originChanged();
       }
-    // Same checks again right before the field gets the files; the files stay in Senda until the page has them.
-    await stillAllowed();
+    // Same checks again, under the files lock, right before the field gets the files; they stay in Senda until the page has them.
     return await fileStore.hold(p.fileIds, async (held, done) => {
+      await stillAllowed();
       if (!held) throw removed();
       const [{ result } = {}] = await frame.exec({
         func: attachFiles,

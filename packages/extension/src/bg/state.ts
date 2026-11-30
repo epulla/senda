@@ -74,17 +74,13 @@ async function files<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) =
   }
 }
 const filesChanged = () => filesChangedItem.setValue(Date.now());
-// Files an upload is attaching right now (the background writes it); removing or purging them waits until that ends.
-export const attachingItem = storage.defineItem<string[]>('session:attachingFiles', { fallback: [] });
-let attachingWrites = Promise.resolve();
-const editAttaching = (change: (ids: string[]) => string[]) => {
-  const write = attachingWrites.then(async () => attachingItem.setValue(change(await attachingItem.getValue())));
-  attachingWrites = write.catch(() => undefined);
-  return write;
-};
+// One lock, shared by the side panel and the background, so removing or purging files and the last step of an upload
+// (check, attach, delete) never overlap.
+const locked = <T>(run: () => Promise<T>) => navigator.locks.request('senda-files', run) as Promise<T>;
 const drop = async (ids: string[]) => {
   await files('readwrite', (store) => ids.forEach((id) => store.delete(id)));
-  await filesChanged();
+  // The files are gone either way; a missed list refresh only delays what open side panels show.
+  await filesChanged().catch(() => undefined);
 };
 export const fileStore = {
   async add(picked: File[]) {
@@ -95,24 +91,17 @@ export const fileStore = {
     await filesChanged();
   },
   list: () => files<StoredFile[]>('readonly', (store) => store.getAll()),
-  async remove(ids: string[]) {
-    // At most ~30 s, in case a background restart left the list behind.
-    for (let waited = 0; waited < 30_000 && (await attachingItem.getValue()).some((id) => ids.includes(id)); waited += 200)
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    await drop(ids);
-  },
-  // Runs attach while holding the files, so a removal or purge waits for it. attach gets the files, or null if any is gone or
+  // Waits while an upload is attaching (normally under a second).
+  remove: (ids: string[]) => locked(() => drop(ids)),
+  // Runs attach under the files lock, so a removal or purge waits for it. attach gets the files, or null if any is gone or
   // older than 24 h; the copies stay until attach calls done() after the page took them.
-  async hold<T>(ids: string[], attach: (held: StoredFile[] | null, done: () => Promise<void>) => Promise<T>): Promise<T> {
-    await editAttaching((current) => [...current, ...ids]);
-    try {
+  hold<T>(ids: string[], attach: (held: StoredFile[] | null, done: () => Promise<void>) => Promise<T>): Promise<T> {
+    return locked(async () => {
       const now = Date.now();
       const stored = await fileStore.list();
       const found = ids.map((id) => stored.find((file) => file.id === id && now - file.addedAt < FILE_TTL));
-      return await attach(found.some((file) => !file) ? null : (found as StoredFile[]), () => drop(ids));
-    } finally {
-      await editAttaching((current) => current.filter((id) => !ids.includes(id)));
-    }
+      return attach(found.some((file) => !file) ? null : (found as StoredFile[]), () => drop(ids));
+    });
   },
   async purge(now = Date.now()) {
     const old = (await fileStore.list()).filter((f) => now - f.addedAt >= FILE_TTL).map((f) => f.id);
