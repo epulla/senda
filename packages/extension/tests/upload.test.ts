@@ -18,6 +18,8 @@ const run = async (
     attached = undefined as unknown,
     onAttach = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
     aged = false,
+    slowTarget = false,
+    stall = [] as string[],
   } = {},
 ) => {
   stubBrowserWithoutTabGroups();
@@ -37,11 +39,17 @@ const run = async (
   vi.mocked(requestApproval).mockReset().mockImplementation(async () => (await during?.(state, ids), 'allow'));
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func, args }: any) => {
     calls.push(func.name);
+    if (stall.includes(func.name)) return new Promise(() => {});
     if (func.name === 'probeFileInput') return [{ result: probe }];
     if (func.name === 'receiveChunk') return await onChunk?.(state, ids), chunks.push(args), [{ result: kept }];
     if (func.name === 'attachFiles') return await onAttach?.(state, ids), [{ result: attached ?? { accepted: args[2].map((f: { name: string }) => f.name) } }];
     return [{ result: 'https://site.test' }];
   }) as any);
+  if (slowTarget)
+    vi.mocked(fakeBrowser.tabs.get).mockImplementationOnce(async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+      return { id: 5, url: 'https://site.test/form' } as any;
+    });
   const upload = (await import('../src/bg/commands/upload')).default;
   const result = upload({ ref: '4', fileIds: ids, tabId: 5 });
   return { result, chunks, calls, upload, ids, left: async () => (await state.fileStore.list()).length };
@@ -180,4 +188,26 @@ it('a failed list refresh does not fail adding files', async () => {
   const before = (await fileStore.list()).length;
   await expect(fileStore.add([new File(['z'], 'z.txt')])).resolves.toBeUndefined();
   expect((await fileStore.list()).length).toBe(before + 1);
+});
+
+it('counts the time spent finding the tab against the budget', async () => {
+  const { result, calls, left } = await run({ multiple: true }, { slowTarget: true });
+  await expect(result).rejects.toMatchObject({ code: ErrorCode.TIMEOUT });
+  expect(calls).not.toContain('attachFiles');
+  expect(await left()).toBe(2);
+});
+
+it('reports a stalled transfer in time even when the cleanup stalls too, and frees the files', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const stall = ['receiveChunk', 'dropUpload'];
+    const { result, upload, ids } = await run({ multiple: true }, { stall });
+    const settled = expect(result).rejects.toMatchObject({ code: ErrorCode.TIMEOUT });
+    await vi.advanceTimersByTimeAsync(116_000);
+    await settled;
+    stall.length = 0;
+    await expect(upload({ ref: '4', fileIds: [ids[0]!], tabId: 5 })).resolves.toMatchObject({ accepted: ['a.txt'] });
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -94,3 +94,20 @@ it('refuses to attach after the time the background stopped waiting', () => {
   expect(attachFiles('late', self.origin, [{ name: 'x.txt', type: 'text/plain', lastModified: 1 }], Date.now() - 1)).toEqual({ error: 'late' });
   expect(document.querySelector('input')!.files?.length ?? 0).toBe(0);
 });
+
+it('checks the cutoff right before the field changes, after the files are built', () => {
+  document.body.innerHTML = '<input type="file" data-senda-ref="1">';
+  probeFileInput('1', 'edge');
+  receiveChunk('edge', self.origin, 0, btoa('x'));
+  const commitBy = Date.now() + 1000;
+  let built = false;
+  const add = DataTransferItemList.prototype.add;
+  vi.spyOn(DataTransferItemList.prototype, 'add').mockImplementation(function (this: DataTransferItemList, ...args: any[]) {
+    built = true;
+    return (add as any).apply(this, args);
+  });
+  vi.spyOn(Date, 'now').mockImplementation(() => (built ? commitBy + 1 : commitBy - 1));
+  expect(attachFiles('edge', self.origin, [{ name: 'x.txt', type: 'text/plain', lastModified: 1 }], commitBy)).toEqual({ error: 'late' });
+  expect(document.querySelector('input')!.files?.length ?? 0).toBe(0);
+  vi.restoreAllMocks();
+});

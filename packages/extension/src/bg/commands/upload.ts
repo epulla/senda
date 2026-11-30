@@ -27,12 +27,14 @@ const timedOut = () => new CommandError(ErrorCode.TIMEOUT, 'The upload took too 
 const removed = () => new CommandError(ErrorCode.INVALID_PARAMS, 'The user removed a file from Senda (or it expired); call browser_files again.');
 
 export default async function upload(p: { ref: string; fileIds: string[]; tabId?: number }) {
+  // The budget starts with the request, before anything else can take time.
+  const deadline = Date.now() + BUDGET;
   const tabId = await target(p.tabId);
   if (p.fileIds.some((id) => inFlight.has(id)))
     throw new CommandError(ErrorCode.INVALID_PARAMS, 'A file is already being attached by another call; wait for it to finish.');
   p.fileIds.forEach((id) => inFlight.add(id));
   try {
-    return await attach(p, tabId, Date.now() + BUDGET);
+    return await attach(p, tabId, deadline);
   } finally {
     p.fileIds.forEach((id) => inFlight.delete(id));
   }
@@ -40,8 +42,11 @@ export default async function upload(p: { ref: string; fileIds: string[]; tabId?
 
 async function attach(p: { ref: string; fileIds: string[] }, tabId: number, deadline: number) {
   const left = () => deadline - Date.now();
-  const within = <T>(ms: number, work: Promise<T>, late: () => Error) =>
-    Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(late()), Math.max(0, ms)))]);
+  const within = <T>(ms: number, work: Promise<T>, late: () => Error) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(late()), Math.max(0, ms))));
+    return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+  };
   const current = async () => {
     const stored = await fileStore.list();
     return p.fileIds.map((id) => stored.find((file) => file.id === id));
@@ -149,7 +154,8 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number, dead
       throw error instanceof DOMException && error.name === 'TimeoutError' ? timedOut() : error;
     });
   } catch (error) {
-    await frame.exec({ func: dropUpload, args: [token] }).catch(() => undefined);
+    // Best effort, not awaited: a stalled page must not hold back reporting the failure.
+    void frame.exec({ func: dropUpload, args: [token] }).catch(() => undefined);
     throw error;
   }
 }

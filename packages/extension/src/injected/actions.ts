@@ -180,12 +180,12 @@ export function attachFiles(
   const upload = uploads?.[token];
   delete uploads?.[token];
   if (self.origin !== origin || origin === 'null') return { error: 'ORIGIN_CHANGED' };
-  // The background gave up waiting by then: attaching now could surprise a caller already told it failed.
-  if (Date.now() > commitBy) return { error: 'late' };
   const input = upload?.input;
   if (!input?.isConnected || input.type !== 'file' || input.matches(':disabled') || (files.length > 1 && !input.multiple)) return { error: 'missing' };
   const transfer = new DataTransfer();
   files.forEach((file, i) => transfer.items.add(new File(upload!.parts[i] ?? [], file.name, { type: file.type, lastModified: file.lastModified })));
+  // Checked right before the field changes: past commitBy the background has given up and told the caller it failed.
+  if (Date.now() > commitBy) return { error: 'late' };
   input.files = transfer.files;
   // Read back before the events: pages that upload on change often clear the field right away.
   const accepted = [...(input.files ?? [])].map((file) => file.name);
