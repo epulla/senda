@@ -42,9 +42,9 @@ export function takeDialogs(): DialogRecord[] {
   return (window as any)[Symbol.for('senda.dialogs')]?.take() ?? [];
 }
 
-// null disarms.
-export function armDialog(message: string | null, text?: string): boolean {
+// null disarms. text is null when not given (executeScript can't pass undefined).
+export function armDialog(message: string | null, text?: string | null): boolean {
   const guard = (window as any)[Symbol.for('senda.dialogs')];
-  guard?.arm(message, text);
+  guard?.arm(message, text ?? undefined);
   return !!guard;
 }

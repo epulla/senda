@@ -19,4 +19,4 @@ export async function dialogReport(tabId: number): Promise<DialogRecord[]> {
   return records;
 }
 export const pendingDialog = (tabId: number) => pending.get(tabId);
-export const armTab = (tabId: number, message: string, text?: string) => inPage(tabId, armDialog, [message, text]);
+export const armTab = (tabId: number, message: string, text?: string) => inPage(tabId, armDialog, [message, text ?? null]);
