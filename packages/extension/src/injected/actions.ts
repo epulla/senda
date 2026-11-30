@@ -127,3 +127,25 @@ export function scrollPage(dx = 0, dy = 600, ref?: string): { reResolved?: true 
   el.scrollIntoView({ block: 'center' });
   return reResolved ? { reResolved } : {};
 }
+// The file input a ref stands for: the input itself, or the button/label/area that opens it (label target, aria-controls,
+// the one file input inside it, or the one in its nearest form or container). Marks it with token for attachFiles.
+export function probeFileInput(ref: string, token: string): { error: 'missing' | 'none' | 'ambiguous' | 'disabled' } | { multiple: boolean } {
+  const { el } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+  if (!el) return { error: 'missing' };
+  const isFile = (node: Element | null | undefined): node is HTMLInputElement => node instanceof HTMLInputElement && node.type === 'file';
+  const byId = (id: string | null) => (id ? document.getElementById(id) : null);
+  const inside = el.querySelectorAll('input[type=file]');
+  let input = [el, el.localName === 'label' ? byId(el.getAttribute('for')) : null, byId(el.getAttribute('aria-controls')), inside.length === 1 ? inside[0] : null].find(isFile);
+  if (!input && inside.length > 1) return { error: 'ambiguous' };
+  for (let up = el.parentElement; !input && up; up = up.parentElement) {
+    const found = up.querySelectorAll('input[type=file]');
+    if (found.length > 1) return { error: 'ambiguous' };
+    if (found.length === 1) input = found[0] as HTMLInputElement;
+    if (up.localName === 'form') break;
+  }
+  if (!input) return { error: 'none' };
+  if (input.disabled) return { error: 'disabled' };
+  document.querySelectorAll('[data-senda-upload]').forEach((node) => node.removeAttribute('data-senda-upload'));
+  input.setAttribute('data-senda-upload', token);
+  return { multiple: input.multiple };
+}

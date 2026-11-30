@@ -34,7 +34,8 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
   document
     .querySelectorAll(candidates)
     .forEach((el) => {
-      if (visible(el) && wantsRef(el)) {
+      // Upload fields are often hidden behind a button; they still get a ref for browser_upload.
+      if ((visible(el) && wantsRef(el)) || el.matches('input[type=file]')) {
         const ref = ++n;
         el.setAttribute('data-senda-ref', String(ref));
         refs.set(el, ref);
@@ -151,6 +152,8 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
       }
       const more = names.length - shown ? `${shown ? ', ' : ''}+${names.length - shown} more` : '';
       value = ` (options: ${list}${more})${selected ? ` selected=${JSON.stringify(selected)}` : ''}`;
+    } else if (el instanceof HTMLInputElement && el.type === 'file') {
+      value = visible(el) ? ' (file)' : ' (file, hidden)';
     } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       const hidden =
         el instanceof HTMLInputElement && (el.type === 'password' || /cc-number|cc-csc|cc-exp/i.test(el.autocomplete));
@@ -271,6 +274,7 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
   if (scope === document.body) walk(scope, () => 'text', false);
   else visit(scope, () => 'text', false);
   flush(() => 'text');
+  for (const el of refs.keys()) if (el.matches('input[type=file]') && !visible(el) && scope.contains(el)) lines.push(control(el));
   (globalThis as any).__sendaLastRef = n;
   const out = lines.join('\n');
   return out.length > 50000 ? `${out.slice(0, 50000)}\n[truncated: snapshot over 50000 characters]` : out;
