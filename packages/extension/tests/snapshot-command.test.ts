@@ -33,10 +33,11 @@ it('notes an empty page that may still be loading and a page still busy after an
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('still busy after your last action') });
 });
 
-it('suggests a screenshot when the page script returns nothing', async () => {
+it('suggests a screenshot when the page script returns nothing, also for a ref', async () => {
   page({ settleDom: [async () => false], snapshotPage: [async () => undefined] });
   const snapshot = await load();
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('use browser_screenshot') });
+  expect(await snapshot({ ref: '3', tabId: 5 })).toMatchObject({ note: expect.stringContaining('use browser_screenshot') });
 });
 
 it('says the page blocks snapshots when the browser refuses to inject, and passes other errors on', async () => {
