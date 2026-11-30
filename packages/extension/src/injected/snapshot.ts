@@ -229,7 +229,8 @@ export function snapshotPage(scopeRef?: string): string | null {
     if (!visible(el)) {
       if (collapsed(el)) return;
       const style = getComputedStyle(el);
-      if (['hidden', 'collapse'].includes(style.visibility)) return void (el.getClientRects().length > 0 && walk(el, label, inline, true));
+      if (['hidden', 'collapse'].includes(style.visibility))
+        return void ((el.getClientRects().length > 0 || style.display === 'contents') && walk(el, label, inline, true));
       // Needs a layout box (none under display: none) and must not hide or skip its own content.
       const unclipped =
         style.overflowX === 'visible' &&
