@@ -15,8 +15,9 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
   const marker = crypto.randomUUID();
   const [{ result: targetInfo = { missing: false, focusFailed: false, label: '', formField: false } } = {}] = await frame.exec({
     func: probeKeyTarget,
-    args: p.ref === undefined ? [marker] : [marker, p.ref],
+    args: p.ref === undefined ? [marker] : [marker, p.ref, frame.generation],
   });
+  if ('stale' in targetInfo && targetInfo.stale) throw replaced(p.ref!);
   if (targetInfo.missing) throw refNotFound(p.ref!);
   if (targetInfo.focusFailed)
     throw new CommandError(ErrorCode.INVALID_PARAMS, `Ref ${p.ref} can't take keyboard focus; use browser_click instead.`);

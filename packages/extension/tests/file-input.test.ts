@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest';
-import { attachFiles, dropUpload, probeFileInput, receiveChunk } from '../src/injected/actions';
+import { attachFiles, dropUpload, probeFileInput, probeKeyTarget, receiveChunk } from '../src/injected/actions';
 import { snapshotPage } from '../src/injected/snapshot';
 
 it.each([
@@ -66,4 +66,12 @@ it('stages pieces as Blobs and drops a pending upload with its bytes', () => {
   dropUpload('d');
   expect(receiveChunk('d', self.origin, 0, btoa('x'))).toBe(false);
   expect((globalThis as any).__sendaUploads.d).toBeUndefined();
+});
+
+it('refuses a ref from an older snapshot numbering before touching the page', () => {
+  document.body.innerHTML = '<input type="file" data-senda-ref="1"><button data-senda-ref="2">Focus me</button>';
+  expect(probeFileInput('1', 's', 'older')).toEqual({ error: 'stale' });
+  expect((globalThis as any).__sendaUploads?.s).toBeUndefined();
+  expect(probeKeyTarget('m', '2', 'older')).toMatchObject({ stale: true });
+  expect(document.activeElement).not.toBe(document.querySelector('button'));
 });

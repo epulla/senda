@@ -1,6 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { attachFiles, dropUpload, probeFileInput, receiveChunk } from '../../injected/actions';
-import { CommandError, isBlocked, originChanged, refNotFound, resolveRef, target } from './shared';
+import { CommandError, isBlocked, originChanged, refNotFound, replaced, resolveRef, target } from './shared';
 import { isAgentTab } from '../agent-tabs';
 import { needsApproval } from '../../core/approvals';
 import { fileSize } from '../../core/files';
@@ -51,7 +51,8 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
   };
   await blocked();
   const token = crypto.randomUUID();
-  const [{ result: probe } = {}] = await frame.exec({ func: probeFileInput, args: [p.ref, token] });
+  const [{ result: probe } = {}] = await frame.exec({ func: probeFileInput, args: [p.ref, token, frame.generation] });
+  if (probe?.error === 'stale') throw replaced(p.ref);
   if (!probe || probe.error === 'missing') throw refNotFound(p.ref);
   if (probe.error === 'none')
     throw new CommandError(ErrorCode.INVALID_PARAMS, `Ref ${p.ref} is not a file field and Senda found none it opens. ${MANUAL}`);

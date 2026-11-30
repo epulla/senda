@@ -13,7 +13,9 @@ export function clickRef(ref: string, origin?: string, generation?: string | nul
   (globalThis as any).__sendaInput.realClick(el);
   return reResolved ? { reResolved } : {};
 }
-export function probeKeyTarget(marker: string, ref?: string) {
+export function probeKeyTarget(marker: string, ref?: string, generation?: string) {
+  if (ref && generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation)
+    return { missing: false, stale: true, focusFailed: false, label: '', formField: false };
   const { el: referenced, reResolved } = ref ? ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef : { el: undefined, reResolved: undefined };
   if (ref && !referenced) return { missing: true, focusFailed: false, label: '', formField: false };
   referenced?.focus();
@@ -137,7 +139,8 @@ export function scrollPage(dx = 0, dy = 600, ref?: string): { reResolved?: true 
 type Upload = { input: HTMLInputElement; parts: Blob[][] };
 // The file input a ref stands for: the input itself, or the button/label/area that opens it (label target, aria-controls,
 // the one file input inside it, or the one in its form, else in its parent). Remembers it under token for attachFiles.
-export function probeFileInput(ref: string, token: string): { error: 'missing' | 'none' | 'ambiguous' | 'disabled' } | { multiple: boolean } {
+export function probeFileInput(ref: string, token: string, generation?: string): { error: 'missing' | 'none' | 'ambiguous' | 'disabled' | 'stale' } | { multiple: boolean } {
+  if (generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return { error: 'stale' };
   const { el } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return { error: 'missing' };
   const isFile = (node: Element | null | undefined): node is HTMLInputElement => node instanceof HTMLInputElement && node.type === 'file';
