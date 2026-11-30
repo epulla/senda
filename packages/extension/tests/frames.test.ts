@@ -5,7 +5,7 @@ import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null), noteExternal: vi.fn(), noteReads: vi.fn() }));
 
-const frame = (frameId: number, documentId: string, path: number[], origin: string) => ({ frameId, documentId, path, origin, url: `${origin}/` });
+const frame = (frameId: number, documentId: string, path: number[], origin: string) => ({ frameId, documentId, path, origin, url: `${origin}/`, generation: `g-${documentId}` });
 const setup = async () => {
   stubBrowserWithoutTabGroups();
   vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({ id: 5, url: 'https://site.test/', status: 'complete' } as any);
@@ -195,12 +195,16 @@ it('overlapping scoped reads in two frames never print the same new ref', async 
     for (const [, ref] of read.snapshot.matchAll(/\[(\d+)\] button "New"/g)) expect((await resolveRef(5, ref!)).frame).toMatchObject({ documentId: doc });
 });
 
-it('a full snapshot taken while an approval waits makes the pending click stale instead of redirecting it', async () => {
+it.each([
+  ['while an approval waits', 'approval'],
+  ['before the new map is published', 'start'],
+])('a full snapshot renumbering the page %s makes the click stale instead of redirecting it', async (_, when) => {
   const state = await setup();
   await state.settingsItem.setValue({ askBefore: 'everything', allowedDomains: [], blockedDomains: [], alwaysSites: [] });
-  const page = { generation: 'g1' };
+  await state.refFramesItem.setValue({ 5: [{ ...frame(0, 'top', [], 'https://site.test'), generation: 'g1', ranges: [[1, 2]] }] });
+  // What the page's isolated world holds right now; a snapshot in progress has already renumbered it.
+  const page = { generation: when === 'start' ? 'g2' : 'g1' };
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func, args }: any) => {
-    if (func?.name === 'refGeneration') return [{ result: page.generation }];
     if (func?.name === 'clickRef') return [{ result: args[2] === page.generation ? {} : 'STALE' }];
     return [{ result: func ? 'Send' : undefined }];
   }) as any);
@@ -210,6 +214,21 @@ it('a full snapshot taken while an approval waits makes the pending click stale 
     code: ErrorCode.REF_NOT_FOUND,
     message: expect.stringContaining('newer snapshot'),
   });
+});
+
+it('discards the frame map when the top page changed between reading it and finding its frames', async () => {
+  const state = await setup();
+  await state.refFramesItem.setValue({ 5: [{ ...frame(0, 'old', [], 'https://site.test'), ranges: [[1, 1]] }] });
+  vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ target, func }: any) => {
+    if (func.name === 'settleDom') return [{ result: false }];
+    if (func.name === 'snapshotPage') return [{ documentId: 'first', result: '[1] button "Top"\n\u0000frame:0' }];
+    if (target.allFrames) return [frame(0, 'second', [], 'https://site.test'), frame(7, 'widget', [0], 'https://widget.test')].map((f) => ({ frameId: f.frameId, documentId: f.documentId, result: { ...f, lastRef: 1 } }));
+    return [{ result: '[2] input "Name"' }];
+  }) as any);
+  const read = await (await import('../src/bg/commands/snapshot')).default({ tabId: 5 });
+  expect(read).toMatchObject({ note: expect.stringContaining('page changed while Senda read it') });
+  expect(read.snapshot).not.toContain('input "Name"');
+  expect((await state.refFramesItem.getValue())[5]).toBeUndefined();
 });
 
 it('one failed ref-map write does not block later snapshots', async () => {

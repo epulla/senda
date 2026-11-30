@@ -29,13 +29,16 @@ type Exec = (options: { func: (...args: any[]) => unknown; args?: unknown[] } | 
 export async function resolveRef(
   tabId: number,
   ref: string,
-): Promise<{ url: string; exec: Exec; check: () => Promise<void>; frame?: { frameId: number; documentId?: string; pageHost: string } }> {
+): Promise<{ url: string; exec: Exec; check: () => Promise<void>; generation: string; frame?: { frameId: number; documentId?: string; pageHost: string } }> {
   const n = Number(ref);
-  const frame = (await refFramesItem.getValue())[tabId]?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
+  const published = (await refFramesItem.getValue())[tabId];
+  const frame = published?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
   if (!frame) {
     const url = (await browser.tabs.get(tabId)).url || '';
     return {
       url,
+      // The numbering the AI's refs came from, as published with the map; none published fails the in-page check.
+      generation: published?.find((f) => f.frameId === 0)?.generation ?? '',
       exec: (options) => browser.scripting.executeScript({ ...options, target: { tabId } } as any) as any,
       check: () => assertSameTarget(tabId, url),
     };
@@ -53,6 +56,7 @@ export async function resolveRef(
   const stale = () => new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} is in a frame that reloaded or closed; take a new snapshot.`);
   return {
     url: frame.url,
+    generation: frame.generation,
     frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
     check: async () => {
       const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => self.origin }).catch(() => []);

@@ -3,10 +3,10 @@ import type { FoundRef } from './snapshot';
 // the background injects first with /runner.js (see entrypoints/runner.ts), and refs through snapshotPage's __sendaFindRef.
 // origin: the site the user approved; the action is skipped if this document is now another site. Opaque origins all
 // serialize to "null", so "null" never counts as the same site.
-// generation: the ref generation read before the approval; a newer snapshot in between makes the ref stale.
-export function clickRef(ref: string, origin?: string, generation?: string): { reResolved?: true } | 'ORIGIN_CHANGED' | 'STALE' | null {
+// generation: the ref numbering published with the map the ref was resolved from; if the page now has another, the ref is stale.
+export function clickRef(ref: string, origin?: string, generation?: string | null): { reResolved?: true } | 'ORIGIN_CHANGED' | 'STALE' | null {
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
-  if (generation !== undefined && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
+  if (generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return null;
   (globalThis as any).__sendaInput.markAction(el);
@@ -49,9 +49,9 @@ export function probeKeyTarget(marker: string, ref?: string) {
     reResolved,
   };
 }
-export function pressKeyRef(key: string, marker: string, origin?: string, generation?: string): string {
+export function pressKeyRef(key: string, marker: string, origin?: string, generation?: string | null): string {
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
-  if (generation !== undefined && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
+  if (generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
   const marked = document.querySelector<HTMLElement>(`[data-senda-key-target="${CSS.escape(marker)}"]`);
   if (!marked?.isConnected) return 'FOCUS_MOVED';
   const active = document.activeElement;
@@ -83,10 +83,10 @@ export async function typeRef(
   submit = false,
   selectOnly = false,
   origin?: string,
-  generation?: string,
+  generation?: string | null,
 ): Promise<{ ok: boolean; value?: string; selected?: string[]; error?: string; detached?: true; reResolved?: true } | 'ORIGIN_CHANGED' | 'STALE'> {
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
-  if (generation !== undefined && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
+  if (generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return { ok: false };
   const input = (globalThis as any).__sendaInput;

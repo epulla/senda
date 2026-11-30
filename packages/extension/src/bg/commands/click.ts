@@ -1,5 +1,5 @@
 import { clickRef } from '../../injected/actions';
-import { refGeneration, type FoundRef } from '../../injected/snapshot';
+import type { FoundRef } from '../../injected/snapshot';
 import { originChanged, refNotFound, replaced, resolveRef, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
@@ -8,7 +8,6 @@ import { bgText } from '../text';
 export default async function click(p: { ref: string; tabId?: number }) {
   const tabId = await target(p.tabId);
   const frame = await resolveRef(tabId, p.ref);
-  const [{ result: generation = '' } = {}] = await frame.exec({ func: refGeneration });
   const url = frame.url;
   const host = new URL(url).host;
   const [{ result: label = '' } = {}] = await frame.exec({
@@ -49,7 +48,7 @@ export default async function click(p: { ref: string; tabId?: number }) {
     await frame.check();
   }
   await frame.exec({ files: ['/runner.js'] });
-  const [{ result } = {}] = await frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : '', generation] });
+  const [{ result } = {}] = await frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : '', frame.generation] });
   if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (result === 'STALE') throw replaced(p.ref);
   if (!result) throw refNotFound(p.ref);

@@ -68,27 +68,38 @@ const saveFrames = (tabId: number, frames?: RefFrame[]) =>
   });
 const lastIssued = (frames: RefFrame[] = []) => Math.max(0, ...frames.flatMap((f) => f.ranges.map(([, last]) => last)));
 // After a scoped read the owning frame may have numbered new elements; those numbers (all above every issued ref) are its too.
-const claim = (tabId: number, frameId: number, lastRef: number | undefined) =>
+const claim = (tabId: number, frameId: number, info: { lastRef: number; generation: string } | undefined) =>
   editFrames((all) => {
     const owner = all[tabId]?.find((f) => f.frameId === frameId);
     const from = lastIssued(all[tabId]) + 1;
-    if (owner && lastRef !== undefined && lastRef >= from) owner.ranges.push([from, lastRef]);
+    if (!owner || !info) return;
+    owner.generation = info.generation;
+    if (info.lastRef >= from) owner.ranges.push([from, info.lastRef]);
   });
 // Fills each child frame's marker (or the end of its parent, for frames inside inline text) with that frame's own snapshot,
 // indented under "[iframe <origin>]", numbering its refs after every ref before it (top page first, then frames in page order),
 // and remembers each frame's refs for the ref commands.
-async function addFrames(tabId: number, text: string, deadline: number, parts: Array<{ host: string; text: string }>) {
+// Returns null (and forgets the tab's refs) if the top page is no longer the document that was just read.
+async function addFrames(tabId: number, text: string, deadline: number, parts: Array<{ host: string; text: string }>, topDoc?: string) {
   const infos = (await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: frameInfo }).catch(() => [])).filter(
     (f) => f.result,
   ) as Array<{ frameId: number; documentId?: string; result: ReturnType<typeof frameInfo> }>;
   const top = infos.find((f) => f.frameId === 0);
-  if (!top || infos.length === 1) {
+  if (!top || (topDoc && top.documentId !== topDoc)) {
     await saveFrames(tabId);
-    return text.replace(MARKERS, '[iframe]');
+    return null;
   }
   const blocked = (await settingsItem.getValue()).blockedDomains;
   const frames: RefFrame[] = [
-    { frameId: 0, documentId: top.documentId, path: [], origin: top.result.origin, url: top.result.url, ranges: [[1, top.result.lastRef]] },
+    {
+      frameId: 0,
+      documentId: top.documentId,
+      path: [],
+      origin: top.result.origin,
+      url: top.result.url,
+      generation: top.result.generation,
+      ranges: [[1, top.result.lastRef]],
+    },
   ];
   let last = top.result.lastRef;
   const run = async <T>(frame: (typeof infos)[number], func: (...args: any[]) => T, args: unknown[] = []) =>
@@ -130,7 +141,15 @@ async function addFrames(tabId: number, text: string, deadline: number, parts: A
         out.push(`${head} (not readable)`);
         continue;
       }
-      frames.push({ frameId: kid.frameId, documentId: kid.documentId, path: after.path, origin: after.origin, url: after.url, ranges: [[last + 1, after.lastRef]] });
+      frames.push({
+        frameId: kid.frameId,
+        documentId: kid.documentId,
+        path: after.path,
+        origin: after.origin,
+        url: after.url,
+        generation: after.generation,
+        ranges: [[last + 1, after.lastRef]],
+      });
       last = after.lastRef;
       parts.push({ host: hostOf(after.url) || 'unknown', text: read.replace(MARKERS, '') });
       const inner = await fill(kid.result.path, read);
@@ -152,7 +171,7 @@ async function frameScope(tabId: number, ref: string) {
   const [{ result } = {}] = await frame.exec({ func: snapshotPage, args: [ref, lastIssued(frames)] });
   if (typeof result !== 'string') throw refNotFound(ref);
   const [{ result: after } = {}] = await frame.exec({ func: frameInfo });
-  await claim(tabId, owner.frameId, after?.lastRef);
+  await claim(tabId, owner.frameId, after);
   return { text: result.replace(MARKERS, '[iframe]'), host: hostOf(owner.url) || 'unknown' };
 }
 // An empty read may be a page still loading or one whose content the snapshot cannot reach (WhatsApp-style layouts, canvas).
@@ -185,12 +204,22 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
   let busy = false;
   let blocked = '';
   let result: string | null | undefined;
+  let topDoc: string | undefined;
+  let changed = false;
   try {
     while (result === undefined && left() > 0) {
       const settled = await guard(tabId, left() - 1000, run(tabId, settleDom));
       if (settled !== 'navigated') {
         busy = settled === true || settled === 'timeout';
-        const read = await guard(tabId, left(), run(tabId, snapshotPage, p.ref === undefined ? [] : [p.ref, issued]));
+        const read = await guard(tabId, left(), async () => {
+          const [{ result: text, documentId } = {} as { result?: string | null; documentId?: string }] = await browser.scripting.executeScript({
+            target: { tabId },
+            func: snapshotPage,
+            args: p.ref === undefined ? [] : [p.ref, issued],
+          } as any);
+          topDoc = documentId;
+          return text as string | null | undefined;
+        });
         if (read === 'timeout') break;
         if (read !== 'navigated') {
           result = read;
@@ -210,13 +239,19 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
   // Each frame's text counts as read from its own site; addFrames adds the frames' parts.
   const parts = [{ host: origin, text: text.replace(MARKERS, '') }];
   if (p.ref !== undefined) {
-    if (result !== undefined) await claim(tabId, 0, (await run(tabId, frameInfo)().catch(() => undefined))?.lastRef);
+    if (result !== undefined) await claim(tabId, 0, await run(tabId, frameInfo)().catch(() => undefined));
     text = text.replace(MARKERS, '[iframe]');
-  } else if (result !== undefined) text = await addFrames(tabId, text, Math.max(deadline, Date.now() + 2000), parts);
+  } else if (result !== undefined) {
+    const stitched = await addFrames(tabId, text, Math.max(deadline, Date.now() + 2000), parts, topDoc);
+    changed = stitched === null;
+    text = stitched ?? text.replace(MARKERS, '[iframe]');
+  }
   await noteReads(parts);
   const empty = result === undefined || (p.ref === undefined && !text.trim());
   const note = blocked
     ? `page blocks snapshots: the browser does not let extensions read this page (${blocked})`
+    : changed
+      ? 'the page changed while Senda read it, so these refs are not usable; take a new snapshot'
     : empty
       ? LOADING
       : busy && 'page still busy after your last action (e.g. button loading); snapshot again';

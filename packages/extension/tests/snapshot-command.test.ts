@@ -9,6 +9,8 @@ const page = (steps: Record<string, Array<() => Promise<unknown>>>, status = 'co
   vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({ id: 5, url: 'https://example.com/', status } as any);
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func }: any) => {
     calls.push(func.name);
+    // The frame probe after a read: one top page, no frames.
+    if (func.name === 'frameInfo') return [{ frameId: 0, result: { path: [], origin: 'https://example.com', url: 'https://example.com/', lastRef: 0, generation: 'g' } }];
     const step = steps[func.name]!;
     return [{ result: await (step.length > 1 ? step.shift()! : step[0]!)() }];
   }) as any);

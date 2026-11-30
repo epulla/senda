@@ -337,7 +337,8 @@ export function settleDom(): Promise<boolean> {
     observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
   });
 }
-// Where this frame sits under the top page (its index in window.frames at each level) and the last ref its snapshot stamped.
+// Where this frame sits under the top page (its index in window.frames at each level), the last ref its snapshot stamped
+// and the ref generation it belongs to.
 export function frameInfo() {
   const path: number[] = [];
   for (let w: Window = window; w !== w.parent; w = w.parent) {
@@ -347,9 +348,6 @@ export function frameInfo() {
   // about:blank, srcdoc and blob: frames run as another site than their URL shows: report the site they really run as.
   const here = new URL(location.href);
   const url = self.origin !== 'null' && (here.origin !== self.origin || !here.host) ? `${self.origin}/` : location.href;
-  return { path, origin: self.origin, url, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0 };
-}
-// The current ref generation (see snapshotPage); actions get it from before an approval and refuse to run if it changed.
-export function refGeneration(): string {
-  return (globalThis as any).__sendaIssued?.generation ?? '';
+  const generation: string = (globalThis as any).__sendaIssued?.generation ?? '';
+  return { path, origin: self.origin, url, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0, generation };
 }
