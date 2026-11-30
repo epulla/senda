@@ -81,9 +81,14 @@ const claim = (tabId: number, frameId: number, info: { lastRef: number; generati
 // and remembers each frame's refs for the ref commands.
 // Returns null (and forgets the tab's refs) if the top page is no longer the document that was just read.
 async function addFrames(tabId: number, text: string, deadline: number, parts: Array<{ host: string; text: string }>, topDoc?: string) {
-  const infos = (await browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: frameInfo }).catch(() => [])).filter(
-    (f) => f.result,
-  ) as Array<{ frameId: number; documentId?: string; result: ReturnType<typeof frameInfo> }>;
+  // A frame still loading (or frozen) can keep this call from answering; the snapshot's deadline bounds it like every other read.
+  const probe = browser.scripting.executeScript({ target: { tabId, allFrames: true }, func: frameInfo }).catch(() => []);
+  const timeout = new Promise<[]>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now()), []));
+  const infos = (await Promise.race([probe, timeout])).filter((f) => f.result) as Array<{
+    frameId: number;
+    documentId?: string;
+    result: ReturnType<typeof frameInfo>;
+  }>;
   const top = infos.find((f) => f.frameId === 0);
   if (!top || (topDoc && top.documentId !== topDoc)) {
     await saveFrames(tabId);

@@ -243,3 +243,19 @@ it('one failed ref-map write does not block later snapshots', async () => {
   await expect(snapshot({ tabId: 5 })).resolves.toMatchObject({ snapshot: expect.stringContaining('[2] input "Name"') });
   expect(set).toHaveBeenCalledTimes(2);
 });
+
+it('a frame probe that never answers does not hold the snapshot past its deadline', async () => {
+  await setup();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ target, func }: any) => {
+      if (target.allFrames) return new Promise(() => {});
+      return [{ result: func.name === 'settleDom' ? false : '[1] button "Top"\n\u0000frame:0' }];
+    }) as any);
+    const read = (await import('../src/bg/commands/snapshot')).default({ tabId: 5 });
+    await vi.advanceTimersByTimeAsync(9000);
+    await expect(read).resolves.toMatchObject({ note: expect.stringContaining('take a new snapshot') });
+  } finally {
+    vi.useRealTimers();
+  }
+});
