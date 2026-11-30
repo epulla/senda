@@ -32,9 +32,10 @@ export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: 
   if (!scoped) document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
   // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
   const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary:first-of-type)');
+  // visibility: hidden keeps the box (closed DaisyUI modals stay full-size), so it is checked after the cheap size test.
   const visible = (el: Element) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && !collapsed(el);
+    return r.width > 0 && r.height > 0 && !collapsed(el) && !['hidden', 'collapse'].includes(getComputedStyle(el).visibility);
   };
   const esc = (s: string) => s.replace(/\s+/g, ' ').trim();
   const controlRoles = /^(button|link|checkbox|radio|switch|tab|menuitem|menuitemcheckbox|menuitemradio|option|textbox|searchbox|combobox|slider|spinbutton)$/;
@@ -206,8 +207,9 @@ export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: 
       for (const p of parts) if (p.control) lines.push(p.text);
     } else lines.push(`${label()}: ${join(parts)}`);
   };
-  const walk = (el: Element | Document['body'], label: () => string, inline: boolean) => {
-    const closed = el.localName === 'details' && !el.hasAttribute('open');
+  // mute drops el's own text nodes (visibility: hidden) while children that set visibility: visible still show.
+  const walk = (el: Element | Document['body'], label: () => string, inline: boolean, mute = false) => {
+    const closed = mute || (el.localName === 'details' && !el.hasAttribute('open'));
     for (const node of el.childNodes) {
       if (node.nodeType === Node.TEXT_NODE) {
         if (!closed) buf.push({ text: node.textContent || '' });
@@ -257,6 +259,7 @@ export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: 
     if (!visible(el)) {
       if (collapsed(el)) return;
       const style = getComputedStyle(el);
+      if (['hidden', 'collapse'].includes(style.visibility)) return void (el.getClientRects().length > 0 && walk(el, label, inline, true));
       // Needs a layout box (none under display: none) and must not hide or skip its own content.
       const unclipped =
         style.overflowX === 'visible' &&

@@ -45,6 +45,12 @@ describe('snapshot refs and actions', () => {
     document.querySelectorAll('details')[1]!.setAttribute('open', '');
     expect(snapshotPage()!).toContain('table: Grades [3] summary "Notes" (open) Caption secret');
   });
+  it('skips elements hidden with visibility, like closed DaisyUI modals', () => {
+    document.body.innerHTML = '<button>Open</button><dialog style="visibility: hidden"><h3>Send template</h3><button>Send</button></dialog>';
+    expect(snapshotPage()!).toBe('[1] button "Open"');
+    document.body.innerHTML = '<div style="visibility: hidden">Hidden text<button style="visibility: visible">Shown</button><button>Gone</button></div>';
+    expect(snapshotPage()!).toBe('[1] button "Shown"');
+  });
   it('refs named tabindex widgets and labels checkbox inputs', () => {
     document.body.innerHTML = '<div tabindex="0" aria-label="Widget"></div><label><input type="checkbox"> Accept terms</label>';
     expect(snapshotPage()!).toBe('[1] div "Widget"\n[2] checkbox "Accept terms"');
@@ -198,8 +204,10 @@ describe('snapshot refs and actions', () => {
     // happy-dom computes no overflow and no visibility, so stand in for the browser.
     vi.spyOn(window, 'getComputedStyle').mockImplementation(
       (el) => {
-        const { overflow, visibility, opacity } = (el as HTMLElement).style;
-        return { display: 'block', overflowX: overflow || 'visible', overflowY: overflow || 'visible', visibility: visibility || 'visible', opacity: opacity || '1' } as CSSStyleDeclaration;
+        const { overflow, opacity } = (el as HTMLElement).style;
+        // visibility inherits; the nearest inline value wins.
+        const visibility = (el.closest('[style*="visibility"]') as HTMLElement | null)?.style.visibility || 'visible';
+        return { display: 'block', overflowX: overflow || 'visible', overflowY: overflow || 'visible', visibility, opacity: opacity || '1' } as CSSStyleDeclaration;
       },
     );
     vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);

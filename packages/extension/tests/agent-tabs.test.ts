@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+// The native-dialog guard runs extra page scripts; these tests script executeScript call by call.
+vi.mock('../src/bg/dialogs', () => ({ guardTab: async () => {}, dialogReport: async () => [] }));
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { stubBrowserWithTabGroups, stubBrowserWithoutTabGroups } from './no-tab-groups';
 

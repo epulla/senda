@@ -199,6 +199,9 @@ export const en = {
     uploadSummary: (files: string, host: string) => `Your AI wants to attach ${files} on ${host}.`,
     inFrame: (frameHost: string, pageHost: string) => `${frameHost} (inside ${pageHost})`,
     navigateSummary: (host: string) => `Your AI wants to open ${host}.`,
+    dialogSummary: (label: string, host: string) => `Your AI wants to click “${label}” on ${host} and answer OK to the page's question.`,
+    dialogAsks: 'The page asks',
+    dialogAnswer: 'Answer',
     element: 'an element',
     reasonLabel: 'Reason',
     adapterSummary: (tool: string, adapter: string, host: string) =>

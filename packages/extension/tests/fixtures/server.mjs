@@ -90,4 +90,5 @@ const server = http.createServer(async (req, res) => {
   }
   res.writeHead(404).end('not found');
 });
-server.listen(Number(process.env.FIXTURE_PORT || 18766), '127.0.0.1');
+// FIXTURE_PORT=0 picks a free port; the line below tells e2e which one once it accepts connections.
+server.listen(Number(process.env.FIXTURE_PORT || 18766), '127.0.0.1', () => console.log(`listening ${server.address().port}`));

@@ -3,6 +3,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ErrorCode } from '@senda/protocol';
 import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 
+vi.mock('../src/bg/dialogs', () => ({ guardTab: async () => {}, dialogReport: async () => [] }));
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null), noteExternal: vi.fn(), noteReads: vi.fn() }));
 
 const frame = (frameId: number, documentId: string, path: number[], origin: string) => ({ frameId, documentId, path, origin, url: `${origin}/`, generation: `g-${documentId}` });

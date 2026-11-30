@@ -6,6 +6,7 @@ import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 import { clickRef, pressKeyRef, typeRef } from '../src/injected/actions';
 import { frameInfo } from '../src/injected/snapshot';
 
+vi.mock('../src/bg/dialogs', () => ({ guardTab: async () => {}, dialogReport: async () => [] }));
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null) }));
 
 beforeEach(() => vi.restoreAllMocks());

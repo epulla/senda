@@ -158,3 +158,16 @@ test('snapshot hides the content of a closed details until its summary opens it'
   await mcp.callTool({ name: 'browser_click', arguments: { ref } });
   expect(await read(mcp)).toMatch(/summary "Archived" \(open\)[\s\S]*Archived secret[\s\S]*Secret link[\s\S]*Wrapped secret/);
 });
+
+test('snapshot leaves out a closed modal that is only hidden by visibility, and Escape closes it once open', async ({ mcp, fixtureUrl }) => {
+  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/hidden-modal.html` } });
+  const closed = await read(mcp);
+  expect(closed).not.toContain('Send WhatsApp template');
+  expect(closed).toMatch(/\[\d+\] button "Still shown"/);
+  expect(closed).not.toMatch(/Hidden wrapper text|Hidden button/);
+  const ref = closed.match(/\[(\d+)\] button "Open template"/)![1];
+  await mcp.callTool({ name: 'browser_click', arguments: { ref } });
+  expect(await read(mcp)).toContain('h3: Send WhatsApp template');
+  await mcp.callTool({ name: 'browser_press_key', arguments: { key: 'Escape' } });
+  expect(await read(mcp)).not.toContain('Send WhatsApp template');
+});

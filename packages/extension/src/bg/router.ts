@@ -14,6 +14,7 @@ import { fileStore } from './state';
 import { installRecipe, list, removeAdapter, saveDraft, saveTestResult, setStatus, submitDraft } from './adapters/store';
 import { runAdapter } from './adapters/run';
 import { CommandError } from './commands/shared';
+import { dialogReport, guardTab } from './dialogs';
 export { CommandError } from './commands/shared';
 const commands: Record<string, (p: any) => Promise<unknown>> = {
   navigate,
@@ -55,5 +56,11 @@ export async function handle(method: string, params: unknown): Promise<unknown> 
   } catch (error) {
     throw new CommandError(ErrorCode.INVALID_PARAMS, error instanceof Error ? error.message : 'Invalid parameters.');
   }
-  return commands[method]!(parsed);
+  const result = await commands[method]!(parsed);
+  // Native dialogs the page opened during or since the last command (answered by the guard), and a guard for the page now loaded.
+  const tabId = (result as { tabId?: unknown } | null)?.tabId;
+  if (typeof tabId !== 'number') return result;
+  await guardTab(tabId);
+  const dialogs = await dialogReport(tabId);
+  return dialogs.length ? { ...(result as object), dialogs } : result;
 }

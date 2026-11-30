@@ -203,6 +203,9 @@ export const es: Text = {
     uploadSummary: (files: string, host: string) => `Tu IA quiere adjuntar ${files} en ${host}.`,
     inFrame: (frameHost: string, pageHost: string) => `${frameHost} (dentro de ${pageHost})`,
     navigateSummary: (host: string) => `Tu IA quiere abrir ${host}.`,
+    dialogSummary: (label: string, host: string) => `Tu IA quiere hacer clic en “${label}” en ${host} y responder Aceptar a la pregunta de la página.`,
+    dialogAsks: 'La página pregunta',
+    dialogAnswer: 'Respuesta',
     element: 'un elemento',
     reasonLabel: 'Motivo',
     adapterSummary: (tool: string, adapter: string, host: string) =>

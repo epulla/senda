@@ -4,6 +4,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ErrorCode } from '@senda/protocol';
 import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 
+vi.mock('../src/bg/dialogs', () => ({ guardTab: async () => {}, dialogReport: async () => [] }));
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null) }));
 
 type State = typeof import('../src/bg/state');
