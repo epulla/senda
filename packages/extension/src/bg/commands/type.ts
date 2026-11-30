@@ -1,6 +1,7 @@
 import { ErrorCode } from '@senda/protocol';
 import { typeRef } from '../../injected/actions';
-import { CommandError, originChanged, refNotFound, resolveRef, target } from './shared';
+import { CommandError, originChanged, refNotFound, replaced, resolveRef, target } from './shared';
+import { refGeneration } from '../../injected/snapshot';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -12,6 +13,7 @@ export default function type(p: { ref: string; text: string; submit?: boolean; t
 export async function fill(ref: string, text: string | string[], submit: boolean, tabIdParam: number | undefined, selectOnly: boolean) {
   const tabId = await target(tabIdParam);
   const frame = await resolveRef(tabId, ref);
+  const [{ result: generation = '' } = {}] = await frame.exec({ func: refGeneration });
   const url = frame.url;
   const host = new URL(url).host;
   const settings = await settingsItem.getValue();
@@ -46,9 +48,10 @@ export async function fill(ref: string, text: string | string[], submit: boolean
   await frame.exec({ files: ['/runner.js'] });
   const [{ result } = {}] = await frame.exec({
     func: typeRef,
-    args: [ref, text, submit, selectOnly, reason ? new URL(url).origin : ''],
+    args: [ref, text, submit, selectOnly, reason ? new URL(url).origin : '', generation],
   });
   if (result === 'ORIGIN_CHANGED') throw originChanged();
+  if (result === 'STALE') throw replaced(ref);
   if (!result?.ok) throw refNotFound(ref);
   if (result.error) throw new CommandError(ErrorCode.INVALID_PARAMS, result.error);
   const done = { tabId, ...(result.reResolved && { reResolved: true }) };

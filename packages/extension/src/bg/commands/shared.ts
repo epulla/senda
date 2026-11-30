@@ -64,6 +64,8 @@ export async function resolveRef(
       }),
   };
 }
+export const replaced = (ref: string) =>
+  new CommandError(ErrorCode.REF_NOT_FOUND, `A newer snapshot renumbered the page while ref ${ref} waited; nothing was done. Use the refs from the latest snapshot.`);
 export const originChanged = () =>
   new CommandError(ErrorCode.ORIGIN_CHANGED, 'The page changed to another site while waiting for approval; nothing was done. Take a new snapshot.');
 export async function assertSameTarget(tabId: number, url: string) {

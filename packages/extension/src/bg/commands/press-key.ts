@@ -1,6 +1,7 @@
 import { ErrorCode } from '@senda/protocol';
 import { pressKeyRef, probeKeyTarget } from '../../injected/actions';
-import { CommandError, originChanged, refNotFound, resolveRef, target } from './shared';
+import { CommandError, originChanged, refNotFound, replaced, resolveRef, target } from './shared';
+import { refGeneration } from '../../injected/snapshot';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -10,6 +11,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
   const tabId = await target(p.tabId);
   // Without a ref the key goes to the top page, which passes it on to a focused frame.
   const frame = await resolveRef(tabId, p.ref ?? '0');
+  const [{ result: generation = '' } = {}] = await frame.exec({ func: refGeneration });
   const url = frame.url;
   const host = new URL(url).host;
   const marker = crypto.randomUUID();
@@ -74,9 +76,10 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
   await frame.exec({ files: ['/runner.js'] });
   const [{ result } = {}] = await frame.exec({
     func: pressKeyRef,
-    args: [p.key, marker, approvedOrigin],
+    args: [p.key, marker, approvedOrigin, generation],
   });
   if (result === 'ORIGIN_CHANGED') throw originChanged();
+  if (result === 'STALE') throw replaced(p.ref ?? p.key);
   if (result === 'FOCUS_MOVED')
     throw new CommandError(ErrorCode.INVALID_PARAMS, 'Focus moved before the key press; try again.');
   return { tabId, focused: result, ...(targetInfo.reResolved && { reResolved: true }) };

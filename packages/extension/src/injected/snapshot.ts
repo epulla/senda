@@ -16,8 +16,15 @@ export function snapshotPage(scopeRef?: string | null, offset = 0): string | nul
   const scoped = scopeRef != null;
   // Which element each issued ref means lives here, in Senda's isolated world; the data-senda-ref attribute is only a label
   // the page could copy, so lookups never trust it.
-  type Issued = { byRef: Map<string, Element>; byEl: WeakMap<Element, string>; keys: Map<string, string>; moved: Set<string> };
-  const fresh = (): Issued => ({ byRef: new Map(), byEl: new WeakMap(), keys: new Map(), moved: new Set() });
+  // generation changes with every full snapshot, which numbers refs anew; actions check it so a newer snapshot can't redirect them.
+  type Issued = { generation: string; byRef: Map<string, Element>; byEl: WeakMap<Element, string>; keys: Map<string, string>; moved: Set<string> };
+  const fresh = (): Issued => ({
+    generation: `${Date.now()}.${Math.random().toString(36).slice(2)}`,
+    byRef: new Map(),
+    byEl: new WeakMap(),
+    keys: new Map(),
+    moved: new Set(),
+  });
   const issued: Issued = scoped ? ((globalThis as any).__sendaIssued ??= fresh()) : ((globalThis as any).__sendaIssued = fresh());
   if (!scoped) document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
   // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
@@ -341,4 +348,8 @@ export function frameInfo() {
   const here = new URL(location.href);
   const url = self.origin !== 'null' && (here.origin !== self.origin || !here.host) ? `${self.origin}/` : location.href;
   return { path, origin: self.origin, url, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0 };
+}
+// The current ref generation (see snapshotPage); actions get it from before an approval and refuse to run if it changed.
+export function refGeneration(): string {
+  return (globalThis as any).__sendaIssued?.generation ?? '';
 }

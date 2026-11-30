@@ -51,12 +51,16 @@ const hostOf = (url: string) => {
 };
 // The ref map of every tab is one storage item: changes go through one queue so tabs don't overwrite each other's.
 let frameWrites = Promise.resolve();
-const editFrames = (change: (all: Record<number, RefFrame[]>) => void) =>
-  (frameWrites = frameWrites.then(async () => {
+const editFrames = (change: (all: Record<number, RefFrame[]>) => void) => {
+  const write = frameWrites.then(async () => {
     const all = await refFramesItem.getValue();
     change(all);
     await refFramesItem.setValue(all);
-  }));
+  });
+  // A failed write fails its own snapshot only; later writes still run.
+  frameWrites = write.catch(() => undefined);
+  return write;
+};
 const saveFrames = (tabId: number, frames?: RefFrame[]) =>
   editFrames((all) => {
     if (frames) all[tabId] = frames;

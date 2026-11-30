@@ -194,3 +194,33 @@ it('overlapping scoped reads in two frames never print the same new ref', async 
   for (const [read, doc] of [[reads[0], 'widget'], [reads[1], 'inner']] as const)
     for (const [, ref] of read.snapshot.matchAll(/\[(\d+)\] button "New"/g)) expect((await resolveRef(5, ref!)).frame).toMatchObject({ documentId: doc });
 });
+
+it('a full snapshot taken while an approval waits makes the pending click stale instead of redirecting it', async () => {
+  const state = await setup();
+  await state.settingsItem.setValue({ askBefore: 'everything', allowedDomains: [], blockedDomains: [], alwaysSites: [] });
+  const page = { generation: 'g1' };
+  vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func, args }: any) => {
+    if (func?.name === 'refGeneration') return [{ result: page.generation }];
+    if (func?.name === 'clickRef') return [{ result: args[2] === page.generation ? {} : 'STALE' }];
+    return [{ result: func ? 'Send' : undefined }];
+  }) as any);
+  const { requestApproval } = await import('../src/bg/approvals');
+  vi.mocked(requestApproval).mockImplementationOnce(async () => ((page.generation = 'g2'), 'allow'));
+  await expect((await import('../src/bg/commands/click')).default({ ref: '1', tabId: 5 })).rejects.toMatchObject({
+    code: ErrorCode.REF_NOT_FOUND,
+    message: expect.stringContaining('newer snapshot'),
+  });
+});
+
+it('one failed ref-map write does not block later snapshots', async () => {
+  const state = await setup();
+  const set = vi.spyOn(state.refFramesItem, 'setValue').mockRejectedValueOnce(new Error('quota'));
+  mockFrames([frame(0, 'top', [], 'https://site.test'), frame(7, 'widget', [0], 'https://widget.test')], { top: 1, widget: 2 }, {
+    top: '[1] button "Top"\n\u0000frame:0',
+    widget: '[2] input "Name"',
+  });
+  const snapshot = (await import('../src/bg/commands/snapshot')).default;
+  await expect(snapshot({ tabId: 5 })).rejects.toThrow('quota');
+  await expect(snapshot({ tabId: 5 })).resolves.toMatchObject({ snapshot: expect.stringContaining('[2] input "Name"') });
+  expect(set).toHaveBeenCalledTimes(2);
+});

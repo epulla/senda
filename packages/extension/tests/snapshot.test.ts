@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { snapshotPage } from '../src/injected/snapshot';
+import { refGeneration, snapshotPage } from '../src/injected/snapshot';
 import { clickRef, typeRef } from '../src/injected/actions';
 import { actionBusy, chooseOption, markAction, moveFocus, pressKey, realClick, typeText } from '../src/injected/input';
 (globalThis as any).__sendaInput = { realClick, typeText, pressKey, moveFocus, chooseOption, markAction };
@@ -133,6 +133,13 @@ describe('snapshot refs and actions', () => {
     expect(snapshotPage('1')).toBe('[1] ul "Tasks"\n[3] button "Delete"\n[2] button "Edit"');
     expect((globalThis as any).__sendaFindRef('2').el).toBe(edit);
     expect((globalThis as any).__sendaFindRef('3').el).toBe(forged);
+  });
+  it('a click from before a newer full snapshot is stale', () => {
+    snapshotPage();
+    const before = refGeneration();
+    snapshotPage();
+    expect(clickRef('1', '', before)).toBe('STALE');
+    expect(clickRef('1', '', refGeneration())).toEqual({});
   });
   it('masks sensitive fields for screenshots and restores them', async () => {
     document.body.innerHTML =
