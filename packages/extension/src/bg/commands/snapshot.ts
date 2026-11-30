@@ -52,7 +52,6 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
   const left = () => deadline - Date.now();
   let busy = false;
   let blocked = '';
-  let noResult = false;
   let result: string | null | undefined;
   try {
     while (result === undefined && left() > 0) {
@@ -62,8 +61,7 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
         const read = await guard(tabId, left(), run(tabId, snapshotPage, p.ref === undefined ? [] : [p.ref]));
         if (read === 'timeout') break;
         if (read !== 'navigated') {
-          noResult = read === undefined;
-          result = noResult ? '' : read;
+          result = read;
           break;
         }
       }
@@ -81,7 +79,7 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
     origin = new URL(tab.url || '').host || 'unknown';
   } catch {}
   await noteExternal(origin, text);
-  const empty = result === undefined || noResult || (p.ref === undefined && !text.trim());
+  const empty = result === undefined || (p.ref === undefined && !text.trim());
   const note = blocked
     ? `page blocks snapshots: the browser does not let extensions read this page (${blocked})`
     : empty
