@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { ErrorCode } from '@senda/protocol';
 import { stubBrowserWithoutTabGroups } from './no-tab-groups';
@@ -9,6 +9,12 @@ import { frameInfo } from '../src/injected/snapshot';
 vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allow'), riskSource: vi.fn(async () => null) }));
 
 beforeEach(() => vi.restoreAllMocks());
+const startUrl = location.href;
+// Cases below fake the document's site; put the real one back.
+afterEach(() => {
+  delete (window as any).origin;
+  (window as any).happyDOM.setURL(startUrl);
+});
 
 const cases = ['click', 'type', 'select', 'press_key'].flatMap((action) => ['other site', 'closed tab', 'page script'].map((change) => [action, change]));
 it.each(cases)('%s aborts after approval on %s', async (action, change) => {
