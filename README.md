@@ -125,6 +125,7 @@ The server listens on `127.0.0.1:18765` (set `SENDA_PORT` to change it) and keep
 | `browser_screenshot` | Capture the page or one element as an image, private fields blurred. |
 | `browser_back` / `browser_forward` | Move through the tab's history. |
 | `browser_tabs` | List, open, select or close tabs. |
+| `browser_files` / `browser_upload` | List files you added in the side panel (Files) and attach them to a site's file field by ref, after your approval when asked. |
 | `adapter_schema` | Show the recipe format and authoring notes. |
 | `adapter_draft` / `adapter_test` / `adapter_submit` | Write a shortcut, test it, send it to you for approval. |
 | `adapter_install` | Install a shared recipe (JSON or HTTPS URL) as a draft for approval. |

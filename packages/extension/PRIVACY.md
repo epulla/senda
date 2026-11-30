@@ -6,6 +6,8 @@ When you ask your AI app to connect Senda, it gets the pairing code from the loc
 
 When the user or AI asks to import a site shortcut recipe by URL, Senda fetches that URL only.
 
+Files you add in the side panel (Files) are copied into the extension's IndexedDB on your device. Your AI sees only their names, types and sizes. Their contents go only to the page your AI attaches them to (after your approval when Senda asks), and only if that page is still on the same site; Senda then deletes its copy. Files you remove, and any not attached within 24 hours, are deleted.
+
 Approval cards, visited hosts, tabs opened by Senda, names of the other browsers connected to the same server, the Senda app version, taint source, suspected-injection source, panic timestamp and which frame (iframe) of a page each element reference from the last page read belongs to use session storage; approval preferences, appearance (light or dark), language (English or Spanish), the last setup page tab and activity history use local storage.
 
 ## Permissions
@@ -13,7 +15,7 @@ Approval cards, visited hosts, tabs opened by Senda, names of the other browsers
 - **tabs**: find and select browser tabs.
 - **scripting**: read and interact with pages when requested.
 - **storage**: store the local pairing token.
-- **alarms**: schedule local keepalive checks.
+- **alarms**: schedule local keepalive checks and delete picked files after 24 hours.
 - **tabGroups** (Chromium only): keep the tabs your AI uses in one "🤖 MCP" group.
 - **sidePanel** (Chromium only): show your adapters and approval requests in the side panel.
 - **All websites**: access pages only to provide browser capabilities requested by your AI.
