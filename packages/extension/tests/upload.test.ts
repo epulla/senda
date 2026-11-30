@@ -16,6 +16,7 @@ const run = async (
     during = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
     onChunk = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
     attached = undefined as unknown,
+    onAttach = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
   } = {},
 ) => {
   stubBrowserWithoutTabGroups();
@@ -34,7 +35,7 @@ const run = async (
     calls.push(func.name);
     if (func.name === 'probeFileInput') return [{ result: probe }];
     if (func.name === 'receiveChunk') return await onChunk?.(state, ids), chunks.push(args), [{ result: kept }];
-    if (func.name === 'attachFiles') return [{ result: attached ?? { accepted: args[2].map((f: { name: string }) => f.name) } }];
+    if (func.name === 'attachFiles') return await onAttach?.(state, ids), [{ result: attached ?? { accepted: args[2].map((f: { name: string }) => f.name) } }];
     return [{ result: 'https://site.test' }];
   }) as any);
   const upload = (await import('../src/bg/commands/upload')).default;
@@ -107,4 +108,29 @@ it('puts the files back when the page does not take them', async () => {
   const { result, left } = await run({ multiple: true }, { attached: { error: 'rejected' } });
   await expect(result).rejects.toMatchObject({ code: ErrorCode.INVALID_PARAMS });
   expect(await left()).toBe(2);
+});
+
+it('attaches nothing once a file is past 24 hours, even before the purge runs', async () => {
+  const later = Date.now() + 24 * 60 * 60 * 1000 + 1000;
+  const { result, calls, left } = await run({ multiple: true }, { onChunk: async () => vi.spyOn(Date, 'now').mockReturnValue(later) });
+  await expect(result).rejects.toMatchObject({ code: ErrorCode.INVALID_PARAMS });
+  expect(calls).not.toContain('attachFiles');
+  expect(await left()).toBe(2);
+});
+
+it('a removal during the attach waits for it, and a failed list update still reports the attach', async () => {
+  let removal: Promise<void> | undefined;
+  let removedEarly = false;
+  const { result, left } = await run({ multiple: true }, {
+    onAttach: async (state, ids) => {
+      removal = state.fileStore.remove([ids[0]!]).then(() => void (removedEarly = !attachedYet));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      vi.spyOn(state.filesChangedItem, 'setValue').mockRejectedValueOnce(new Error('quota'));
+    },
+  });
+  let attachedYet = false;
+  await expect(result.then((r) => ((attachedYet = true), r))).resolves.toMatchObject({ accepted: ['a.txt', 'b.csv'], warning: expect.stringContaining("couldn't delete") });
+  await removal;
+  expect(removedEarly).toBe(false);
+  expect(await left()).toBe(0);
 });

@@ -1,12 +1,13 @@
 import { startConnection } from "../src/bg/connection";
 import { watchPageAnswers, watchPanic } from "../src/bg/approvals";
-import { fileStore } from "../src/bg/state";
+import { attachingItem, fileStore } from "../src/bg/state";
 
 export default defineBackground(() => {
   startConnection();
   watchPanic();
   watchPageAnswers();
-  void fileStore.purge();
+  // Nothing is attaching when the background (re)starts.
+  void attachingItem.setValue([]).then(() => fileStore.purge());
   browser.alarms.create("purge-files", { periodInMinutes: 60 });
   browser.alarms.onAlarm.addListener((alarm) => alarm.name === "purge-files" && void fileStore.purge());
   browser.runtime.onInstalled.addListener((details) => {

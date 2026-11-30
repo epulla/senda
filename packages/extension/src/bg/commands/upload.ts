@@ -108,11 +108,10 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
         const [{ result: kept } = {}] = await frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] });
         if (!kept) throw originChanged();
       }
-    // Same checks again right before the field gets the files, which also takes them out of Senda.
+    // Same checks again right before the field gets the files; the files stay in Senda until the page has them.
     await stillAllowed();
-    const taken = await fileStore.take(p.fileIds);
-    if (!taken) throw removed();
-    try {
+    return await fileStore.hold(p.fileIds, async (held, done) => {
+      if (!held) throw removed();
       const [{ result } = {}] = await frame.exec({
         func: attachFiles,
         args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt }))],
@@ -122,11 +121,9 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
         throw new CommandError(ErrorCode.REF_NOT_FOUND, `The file field changed or went away; take a new snapshot. ${MANUAL}`);
       if (!result || 'error' in result)
         throw new CommandError(ErrorCode.INVALID_PARAMS, `The page did not take the file(s); it may only accept drag and drop. ${MANUAL}`);
-      return { tabId, accepted: result.accepted };
-    } catch (error) {
-      await fileStore.restore(taken);
-      throw error;
-    }
+      const kept = await done().then(() => false, () => true);
+      return { tabId, accepted: result.accepted, ...(kept && { warning: "attached, but Senda couldn't delete its copy; the user can remove it in the side panel" }) };
+    });
   } catch (error) {
     await frame.exec({ func: dropUpload, args: [token] }).catch(() => undefined);
     throw error;
