@@ -1,6 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { pressKeyRef, probeKeyTarget } from '../../injected/actions';
-import { assertSameTarget, CommandError, refNotFound, target } from './shared';
+import { assertSameTarget, CommandError, originChanged, refNotFound, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -21,6 +21,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
   if (targetInfo.focusFailed)
     throw new CommandError(ErrorCode.INVALID_PARAMS, `Ref ${p.ref} can't take keyboard focus; use browser_click instead.`);
   const submitting = p.key === 'Enter' && targetInfo.formField;
+  let approvedOrigin = '';
   if (p.key === 'Enter' || p.key === 'Space') {
     const settings = await settingsItem.getValue();
     const text = await bgText();
@@ -66,14 +67,16 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         throw error;
       }
       await assertSameTarget(tabId, url);
+      approvedOrigin = new URL(url).origin;
     }
   }
   await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
   const [{ result } = {}] = await browser.scripting.executeScript({
     target: { tabId },
     func: pressKeyRef,
-    args: [p.key, marker],
+    args: [p.key, marker, approvedOrigin],
   });
+  if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (result === 'FOCUS_MOVED')
     throw new CommandError(ErrorCode.INVALID_PARAMS, 'Focus moved before the key press; try again.');
   return { tabId, focused: result, ...(targetInfo.reResolved && { reResolved: true }) };

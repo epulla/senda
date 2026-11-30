@@ -1,6 +1,6 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
-import { assertSameTarget, refNotFound, target } from './shared';
+import { assertSameTarget, originChanged, refNotFound, target } from './shared';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -48,7 +48,8 @@ export default async function click(p: { ref: string; tabId?: number }) {
     await assertSameTarget(tabId, url);
   }
   await browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] });
-  const [{ result } = {}] = await browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref] });
+  const [{ result } = {}] = await browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref, reason ? new URL(url).origin : ''] });
+  if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (!result) throw refNotFound(p.ref);
   return { tabId, ...result };
 }
