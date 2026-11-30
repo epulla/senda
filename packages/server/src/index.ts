@@ -437,6 +437,7 @@ async function main() {
     scroll: 'Scroll the current page.',
     tabs: 'List or manage browser tabs.',
     screenshot: 'Capture the visible page (or one ref, or fullPage) as an image when the text snapshot is not enough. Passwords and card or code fields are blurred.',
+    files: 'List files the user picked in the Senda side panel (Files) for browser_upload: id, name, type, size. Empty means ask the user to add them there.',
     back: 'Go back to the previous page in the tab.',
     forward: 'Go forward to the next page in the tab.',
   };

@@ -1,7 +1,7 @@
-import { activityItem, adaptersItem, approvalsItem, draftsItem, panicItem, settingsItem } from '@/src/bg/state';
+import { activityItem, adaptersItem, approvalsItem, draftsItem, fileStore, filesChangedItem, panicItem, settingsItem, type StoredFile } from '@/src/bg/state';
 import { answerApproval, requestPanic } from '@/src/bg/approvals';
 import { resumeAfterPanic } from '@/src/bg/connection';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { approveDraft, installRecipe, rejectDraft } from '@/src/bg/adapters/store';
 import { fetchRecipe } from '@/src/bg/adapters/fetch';
 import { describeChanges } from '@/src/core/adapters/diff';
@@ -12,12 +12,72 @@ import { LanguageToggle } from '@/src/ui/LanguageToggle';
 import { ThemeToggle } from '@/src/ui/ThemeToggle';
 import { useItem } from '@/src/ui/useItem';
 import { Info, Settings } from '@/src/ui/Settings';
+import { fileSize } from '@/src/core/files';
 
 const errorText = (e: unknown) => {
   const data = (e as { data?: unknown }).data;
   return [(e as Error).message, ...(Array.isArray(data) ? data : [])].join(' ');
 };
 type Source = { recipe: unknown } | { url: string };
+// Lucide plus / x paths (ISC).
+const Icon = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="size-4" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+
+function Files() {
+  const t = useText().sidepanel;
+  const [changed] = useItem(filesChangedItem);
+  const [files, setFiles] = useState<StoredFile[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => void fileStore.list().then(setFiles), [changed]);
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
+          {t.files} <Info text={t.filesHint} />
+        </h2>
+        <button type="button" onClick={() => picker.current?.click()} className="btn btn-ghost size-8 !p-0" aria-label={t.addFiles} title={t.addFiles}>
+          <Icon d="M5 12h14M12 5v14" />
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          aria-label={t.addFiles}
+          onChange={(event) => {
+            const picked = [...(event.target.files ?? [])];
+            event.target.value = '';
+            if (picked.length) void fileStore.add(picked);
+          }}
+        />
+      </div>
+      {files.length === 0 ? (
+        <p className="text-muted">{t.noFiles}</p>
+      ) : (
+        <ul className="card divide-y divide-line overflow-hidden !p-0">
+          {files.map((file) => (
+            <li key={file.id} className="flex items-center gap-2 px-3 py-1.5">
+              <span className="min-w-0 flex-1 truncate">{file.name}</span>
+              <span className="text-xs text-muted">{fileSize(file.size)}</span>
+              <button
+                type="button"
+                onClick={() => void fileStore.remove([file.id])}
+                className="btn btn-ghost size-7 !p-0"
+                aria-label={t.removeFile(file.name)}
+                title={t.removeFile(file.name)}
+              >
+                <Icon d="M18 6 6 18M6 6l12 12" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function AddPanel({ title, source, onClose }: { title: string; source: Source; onClose: () => void }) {
   const text = useText();
@@ -374,6 +434,7 @@ export default function App() {
         )}
       </section>
 
+      <Files />
 
       {unsent.length > 0 && (
         <section className="card space-y-2">

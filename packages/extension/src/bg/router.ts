@@ -9,6 +9,7 @@ import scroll from './commands/scroll';
 import tabs from './commands/tabs';
 import { back, forward } from './commands/history';
 import screenshot from './commands/screenshot';
+import { fileStore } from './state';
 import { installRecipe, list, removeAdapter, saveDraft, saveTestResult, setStatus, submitDraft } from './adapters/store';
 import { runAdapter } from './adapters/run';
 import { CommandError } from './commands/shared';
@@ -23,6 +24,7 @@ const commands: Record<string, (p: any) => Promise<unknown>> = {
   scroll,
   tabs,
   screenshot,
+  files: async () => (await fileStore.list()).map(({ id, name, type, size }) => ({ id, name, type, size })),
   back,
   forward,
   'adapter.list': list,

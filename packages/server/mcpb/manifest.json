@@ -28,6 +28,7 @@
     { "name": "browser_back", "description": "Go back a page." },
     { "name": "browser_forward", "description": "Go forward a page." },
     { "name": "browser_tabs", "description": "List, open, select or close tabs." },
+    { "name": "browser_files", "description": "List files you picked for upload." },
     { "name": "adapter_schema", "description": "Show how to write a site shortcut." },
     { "name": "adapter_draft", "description": "Save a site shortcut draft." },
     { "name": "adapter_test", "description": "Test a site shortcut." },

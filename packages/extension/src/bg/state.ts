@@ -47,3 +47,45 @@ export const panicItem = storage.defineItem<number>('session:panic', { fallback:
 export type RefFrame = { frameId: number; documentId?: string; path: number[]; origin: string; url: string; first: number; last: number };
 export const refFramesItem = storage.defineItem<Record<number, RefFrame[]>>('session:refFrames', { fallback: {} });
 export const openedTabsItem = storage.defineItem<number[]>('session:openedTabs', { fallback: [] });
+// Files the user picked in the side panel for browser_upload: copies kept in IndexedDB (too big for storage.*), purged after 24 h.
+export type StoredFile = { id: string; name: string; type: string; size: number; addedAt: number; blob: Blob };
+// Bumped on every change so open side panels re-read the list.
+export const filesChangedItem = storage.defineItem<number>('session:filesChanged', { fallback: 0 });
+const FILE_TTL = 24 * 60 * 60 * 1000;
+async function files<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('senda-files', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('files', { keyPath: 'id' });
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction('files', mode);
+      const request = run(tx.objectStore('files'));
+      tx.oncomplete = () => resolve(request?.result as T);
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+const filesChanged = () => filesChangedItem.setValue(Date.now());
+export const fileStore = {
+  async add(picked: File[]) {
+    const now = Date.now();
+    await files('readwrite', (store) => {
+      for (const blob of picked) store.put({ id: crypto.randomUUID(), name: blob.name, type: blob.type, size: blob.size, addedAt: now, blob });
+    });
+    await filesChanged();
+  },
+  list: () => files<StoredFile[]>('readonly', (store) => store.getAll()),
+  async remove(ids: string[]) {
+    await files('readwrite', (store) => ids.forEach((id) => store.delete(id)));
+    await filesChanged();
+  },
+  async purge(now = Date.now()) {
+    const old = (await fileStore.list()).filter((f) => now - f.addedAt >= FILE_TTL).map((f) => f.id);
+    if (old.length) await fileStore.remove(old);
+  },
+};
