@@ -1,50 +1,79 @@
 // Native alert/confirm/prompt block the page (and every Senda command) until a person answers, so agent tabs swap them out.
 // These run in the page's MAIN world via scripting.executeScript, so each must be self-contained.
-export type DialogRecord = { type: 'alert' | 'confirm' | 'prompt'; message: string; answer: 'ok' | 'cancelled' | 'accepted' };
+// Page code shares that world: every call needs the background's secret (never visible to the page), the registry is frozen
+// and non-configurable, and a page that faked or pre-empted it only controls its own dialogs, which it could answer anyway.
+export type DialogType = 'alert' | 'confirm' | 'prompt';
+export type DialogRecord = { type: DialogType; message: string; answer: 'ok' | 'cancelled' | 'accepted' };
 
 // alert → OK, confirm → Cancel, prompt → Cancel; each is recorded for the next command's result.
-// An armed message (approved by the user) is accepted once instead; disarm drops it (a new command started).
-export function installDialogGuard(disarm = false): void {
+// disarm drops an approved accept (a new command started). Returns false if the page blocks installing.
+export function installDialogGuard(secret: string, disarm = false): boolean {
   const key = Symbol.for('senda.dialogs');
-  const existing = (window as any)[key];
-  if (existing) return void (disarm && existing.arm(null));
+  const w = window as any;
+  if (!w[key]) {
+    const guards = new Map<string, unknown>();
+    try {
+      Object.defineProperty(w, key, {
+        value: Object.freeze({ get: (s: string) => guards.get(s), set: (s: string, g: unknown) => void (guards.has(s) || guards.set(s, g)) }),
+      });
+    } catch {
+      return false;
+    }
+  }
+  const existing = w[key].get(secret);
+  if (existing) {
+    if (disarm) existing.arm(null);
+    return true;
+  }
+  const native = { alert: w.alert, confirm: w.confirm, prompt: w.prompt };
   const records: DialogRecord[] = [];
-  let armed: { message: string; text?: string; until: number } | null = null;
-  const claim = (message: unknown) => {
-    const text = String(message ?? '');
-    if (!armed || armed.message !== text || Date.now() > armed.until) return null;
-    const accepted = armed;
+  let armed: { type: DialogType; message: string; text: string | null } | null = null;
+  const limit = (message: unknown) => String(message ?? '').slice(0, 2000);
+  const claim = (type: DialogType, message: string) => {
+    const accepted = armed && armed.type === type && armed.message === message ? armed : null;
     armed = null;
     return accepted;
   };
-  const record = (type: DialogRecord['type'], message: unknown, answer: DialogRecord['answer']) =>
-    records.push({ type, message: String(message ?? '').slice(0, 500), answer });
-  window.alert = (message?: unknown) => void record('alert', message, 'ok');
-  window.confirm = (message?: string) => {
-    const accepted = claim(message);
-    record('confirm', message, accepted ? 'accepted' : 'cancelled');
-    return !!accepted;
-  };
-  window.prompt = (message?: string, value?: string) => {
-    const accepted = claim(message);
-    record('prompt', message, accepted ? 'accepted' : 'cancelled');
-    return accepted ? (accepted.text ?? value ?? '') : null;
-  };
-  Object.defineProperty(window, key, {
-    value: {
-      take: () => records.splice(0),
-      arm: (message: string | null, text?: string) => (armed = message === null ? null : { message, text, until: Date.now() + 10_000 }),
+  const ours = {
+    alert: (message?: unknown) => void records.push({ type: 'alert', message: limit(message), answer: 'ok' }),
+    confirm: (message?: unknown) => {
+      const accepted = claim('confirm', limit(message));
+      records.push({ type: 'confirm', message: limit(message), answer: accepted ? 'accepted' : 'cancelled' });
+      return !!accepted;
     },
-  });
+    prompt: (message?: unknown) => {
+      const accepted = claim('prompt', limit(message));
+      records.push({ type: 'prompt', message: limit(message), answer: accepted ? 'accepted' : 'cancelled' });
+      return accepted ? accepted.text : null;
+    },
+  };
+  Object.assign(w, ours);
+  w[key].set(
+    secret,
+    Object.freeze({
+      take: () => records.splice(0),
+      arm: (next: typeof armed) => (armed = next),
+      // Puts the browser's own dialogs back, unless the page replaced them since.
+      restore: () => {
+        for (const name of ['alert', 'confirm', 'prompt'] as const) if (w[name] === ours[name]) w[name] = native[name];
+        armed = null;
+      },
+    }),
+  );
+  return true;
 }
 
-export function takeDialogs(): DialogRecord[] {
-  return (window as any)[Symbol.for('senda.dialogs')]?.take() ?? [];
+export function takeDialogs(secret: string): DialogRecord[] | null {
+  return (window as any)[Symbol.for('senda.dialogs')]?.get(secret)?.take() ?? null;
 }
 
-// null disarms. text is null when not given (executeScript can't pass undefined).
-export function armDialog(message: string | null, text?: string | null): boolean {
-  const guard = (window as any)[Symbol.for('senda.dialogs')];
-  guard?.arm(message, text ?? undefined);
+// Accepts the next dialog only if it is this exact type and message; null disarms. False when this page has no guard.
+export function armDialog(secret: string, next: { type: 'confirm' | 'prompt'; message: string; text: string | null } | null): boolean {
+  const guard = (window as any)[Symbol.for('senda.dialogs')]?.get(secret);
+  guard?.arm(next);
   return !!guard;
+}
+
+export function restoreDialogs(secret: string): void {
+  (window as any)[Symbol.for('senda.dialogs')]?.get(secret)?.restore();
 }

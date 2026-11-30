@@ -56,7 +56,7 @@ export async function handle(method: string, params: unknown): Promise<unknown> 
   // Native dialogs the page opened during or since the last command (answered by the guard), and a guard for the page now loaded.
   const tabId = (result as { tabId?: unknown } | null)?.tabId;
   if (typeof tabId !== 'number') return result;
-  await guardTab(tabId);
+  await guardTab(tabId).catch(() => undefined);
   const dialogs = await dialogReport(tabId);
   return dialogs.length ? { ...(result as object), dialogs } : result;
 }

@@ -20,7 +20,8 @@ const stalledTabs = new Set<number>();
 export async function target(tabId?: number, create = false): Promise<number> {
   const id = await pickTab(tabId, create);
   if (!stalledTabs.has(id)) {
-    if (id >= 0) await guardTab(id, true);
+    // navigate (create) may leave a page stuck on a native dialog; everything else stops with PAGE_DIALOG.
+    if (id >= 0) await guardTab(id, true).catch((error) => (create ? undefined : Promise.reject(error)));
     return id;
   }
   const responds = await Promise.race([
