@@ -1,12 +1,19 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
-import { refNotFound, target } from './shared';
+import { ErrorCode } from '@senda/protocol';
+import { CommandError, refNotFound, target } from './shared';
+import { armTab, pendingDialog } from '../dialogs';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
 import { bgText } from '../text';
-export default async function click(p: { ref: string; tabId?: number }) {
+export default async function click(p: { ref: string; dialog?: 'accept'; dialogText?: string; tabId?: number }) {
+  if (p.dialogText !== undefined && p.dialog !== 'accept')
+    throw new CommandError(ErrorCode.INVALID_PARAMS, 'dialogText only goes with dialog: "accept".');
   const tabId = await target(p.tabId);
+  const asked = p.dialog === 'accept' ? pendingDialog(tabId) : undefined;
+  if (p.dialog === 'accept' && !asked)
+    throw new CommandError(ErrorCode.INVALID_PARAMS, 'No cancelled confirm or prompt on this tab to accept; click without dialog first.');
   const tab = await browser.tabs.get(tabId);
   const url = tab.url || '';
   const host = new URL(url).host;
@@ -33,7 +40,21 @@ export default async function click(p: { ref: string; tabId?: number }) {
     askBefore: settings.askBefore,
     tainted: !!taint,
   }, text.approval);
-  if (reason)
+  // Accepting a page's question always asks the user, whatever the settings.
+  if (asked) {
+    await requestApproval({
+      kind: 'generic',
+      summary: text.approval.dialogSummary(label || text.approval.element, host),
+      host,
+      url,
+      tabId,
+      ref: p.ref,
+      details: [[text.approval.dialogAsks, asked.message], ...(asked.type === 'prompt' ? [[text.approval.dialogAnswer, p.dialogText ?? ''] as [string, string]] : [])],
+      source: taint || undefined,
+      allowAlways: false,
+    });
+    await armTab(tabId, asked.message, p.dialogText);
+  } else if (reason)
     await requestApproval({
       kind: 'generic',
       summary: text.approval.clickSummary(label || text.approval.element, host),
