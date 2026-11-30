@@ -40,6 +40,9 @@ const run = <T>(tabId: number, func: (...args: any[]) => T | Promise<T>, args: u
   return result as Awaited<T> | undefined;
 };
 const LOADING = 'page shows no content yet; it may still be loading — snapshot again';
+const BLOCKED = 'page blocks snapshots: ';
+const SEE = '; use browser_screenshot to see it';
+const showsText = () => !!document.body?.innerText.trim();
 // Settles and reads the page; whenever the tab loads another page meanwhile, waits for it and starts over on the new page.
 // The whole call takes at most 8 s; past that it returns what it has with a "may still be loading" note.
 export default async function snapshot(p: { ref?: string; tabId?: number }) {
@@ -47,6 +50,7 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
   const deadline = Date.now() + 8000;
   const left = () => deadline - Date.now();
   let busy = false;
+  let noResult = false;
   let result: string | null | undefined;
   while (result === undefined && left() > 0) {
     const settled = await guard(tabId, left() - 1000, run(tabId, settleDom));
@@ -55,7 +59,8 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
       const read = await guard(tabId, left(), run(tabId, snapshotPage, p.ref === undefined ? [] : [p.ref]));
       if (read === 'timeout') break;
       if (read !== 'navigated') {
-        result = read === undefined ? '' : read;
+        noResult = read === undefined;
+        result = noResult ? '' : read;
         break;
       }
     }
@@ -69,9 +74,14 @@ export default async function snapshot(p: { ref?: string; tabId?: number }) {
     origin = new URL(tab.url || '').host || 'unknown';
   } catch {}
   await noteExternal(origin, text);
-  const note =
-    result === undefined || (p.ref === undefined && !text.trim())
-      ? LOADING
-      : busy && 'page still busy after your last action (e.g. button loading); snapshot again';
+  const empty = result === undefined || (p.ref === undefined && !text.trim());
+  // An empty snapshot of a page whose body has rendered text means the snapshot walk cannot reach it; say so instead of "loading".
+  const note = !empty
+    ? busy && 'page still busy after your last action (e.g. button loading); snapshot again'
+    : noResult
+      ? `${BLOCKED}Senda's page script returned nothing${SEE}`
+      : result !== undefined && (await run(tabId, showsText)().catch(() => false))
+        ? `${BLOCKED}it shows text Senda cannot reach in the page structure${SEE}`
+        : LOADING;
   return { tabId, url: tab.url, title: tab.title, snapshot: wrapExternal(origin, text), ...(note && { note }) };
 }

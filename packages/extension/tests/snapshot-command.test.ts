@@ -23,7 +23,7 @@ beforeEach(() => vi.restoreAllMocks());
 afterEach(() => vi.useRealTimers());
 
 it('notes an empty page that may still be loading and a page still busy after an action', async () => {
-  const steps = { settleDom: [async () => false], snapshotPage: [async () => ' '] };
+  const steps = { settleDom: [async () => false], snapshotPage: [async () => ' '], showsText: [async () => false] };
   page(steps);
   const snapshot = await load();
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('may still be loading') });
@@ -31,6 +31,15 @@ it('notes an empty page that may still be loading and a page still busy after an
   expect(await snapshot({ tabId: 5 })).not.toHaveProperty('note');
   steps.settleDom = [async () => true];
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('still busy after your last action') });
+});
+
+it('says the page blocks snapshots when its text is unreachable or the page script returns nothing', async () => {
+  const steps = { settleDom: [async () => false], snapshotPage: [async (): Promise<string | undefined> => ''], showsText: [async () => true] };
+  page(steps);
+  const snapshot = await load();
+  expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringMatching(/^page blocks snapshots: it shows text/) });
+  steps.snapshotPage = [async () => undefined];
+  expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringMatching(/^page blocks snapshots: Senda's page script returned nothing/) });
 });
 
 it('settles the new page again when the frame goes away while reading', async () => {
