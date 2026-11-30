@@ -163,6 +163,8 @@ test('snapshot leaves out a closed modal that is only hidden by visibility, and 
   await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/hidden-modal.html` } });
   const closed = await read(mcp);
   expect(closed).not.toContain('Send WhatsApp template');
+  expect(closed).toMatch(/\[\d+\] button "Still shown"/);
+  expect(closed).not.toMatch(/Hidden wrapper text|Hidden button/);
   const ref = closed.match(/\[(\d+)\] button "Open template"/)![1];
   await mcp.callTool({ name: 'browser_click', arguments: { ref } });
   expect(await read(mcp)).toContain('h3: Send WhatsApp template');
