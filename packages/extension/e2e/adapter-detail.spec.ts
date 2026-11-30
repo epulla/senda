@@ -47,7 +47,8 @@ test('Import also accepts pasted shortcut text and lands it as a not verified dr
   const file = new URL('../tests/fixtures/adapters/fixturemoodle.json', import.meta.url);
   const recipe = (await readFile(file, 'utf8')).replaceAll('http://127.0.0.1:18766', fixtureUrl);
   const panel = await openSidepanel();
-  await expect(panel.getByText('Let your AI use a site in one step instead of clicking around.')).toBeVisible();
+  // The hint lives in the ⓘ button next to Installed (PROJ-308).
+  await expect(panel.getByRole('button', { name: 'Let your AI use a site in one step instead of clicking around.' })).toBeVisible();
   await panel.getByRole('button', { name: '+ Add a shortcut' }).click();
   await panel.getByRole('button', { name: /Someone shared one with me/ }).click();
   await panel.getByRole('textbox', { name: 'Link or shortcut text' }).fill(recipe);
