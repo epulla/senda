@@ -23,7 +23,7 @@ beforeEach(() => vi.restoreAllMocks());
 afterEach(() => vi.useRealTimers());
 
 it('notes an empty page that may still be loading and a page still busy after an action', async () => {
-  const steps = { settleDom: [async () => false], snapshotPage: [async () => ' '], showsText: [async () => false] };
+  const steps = { settleDom: [async () => false], snapshotPage: [async () => ' '] };
   page(steps);
   const snapshot = await load();
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('may still be loading') });
@@ -33,32 +33,10 @@ it('notes an empty page that may still be loading and a page still busy after an
   expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('still busy after your last action') });
 });
 
-it('says the page blocks snapshots when its text is unreachable or the page script returns nothing', async () => {
-  const steps = { settleDom: [async () => false], snapshotPage: [async (): Promise<string | undefined> => ''], showsText: [async () => true] };
-  page(steps);
+it('suggests a screenshot when the page script returns nothing', async () => {
+  page({ settleDom: [async () => false], snapshotPage: [async () => undefined] });
   const snapshot = await load();
-  expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringMatching(/^page blocks snapshots: it shows text/) });
-  steps.snapshotPage = [async () => undefined];
-  expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringMatching(/^page blocks snapshots: Senda's page script returned nothing/) });
-});
-
-it('reads the new page when it loads while checking for painted text', async () => {
-  const calls = page({ settleDom: [async () => false], snapshotPage: [async () => '', async () => 'text: Dashboard'], showsText: [gone, async () => true] });
-  const snapshot = await load();
-  const result = await snapshot({ tabId: 5 });
-  expect(result).toMatchObject({ snapshot: expect.stringContaining('Dashboard') });
-  expect(result).not.toHaveProperty('note');
-  expect(calls).toEqual(['settleDom', 'snapshotPage', 'showsText', 'settleDom', 'snapshotPage']);
-});
-
-it('keeps the 8 s cap when the painted-text check never answers', async () => {
-  vi.useFakeTimers();
-  page({ settleDom: [async () => false], snapshotPage: [async () => ''], showsText: [() => new Promise(() => {})] });
-  const snapshot = await load();
-  let done: unknown;
-  snapshot({ tabId: 5 }).then((r) => (done = r));
-  await vi.advanceTimersByTimeAsync(8100);
-  expect(done).toMatchObject({ note: expect.stringContaining('may still be loading') });
+  expect(await snapshot({ tabId: 5 })).toMatchObject({ note: expect.stringContaining('use browser_screenshot') });
 });
 
 it('says the page blocks snapshots when the browser refuses to inject, and passes other errors on', async () => {

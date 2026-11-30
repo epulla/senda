@@ -139,17 +139,11 @@ test('snapshot reads an app that mounts into 0-height wrappers, like WhatsApp We
   const text = await read(mcp);
   expect(text).toContain('h1: Chats');
   expect(text).toMatch(/\[\d+\] input "Search or start a new chat"\n\[\d+\] button "New chat"/);
-  expect(text).not.toMatch(/Hidden secret|Skipped secret/);
+  expect(text).not.toMatch(/Hidden secret|Skipped secret|Clear secret/);
 });
 
-test('snapshot says the page blocks snapshots when visible text cannot be read', async ({ mcp, fixtureUrl }) => {
+test('snapshot of a page with visible text it cannot reach suggests a screenshot', async ({ mcp, fixtureUrl }) => {
   await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/unreadable.html` } });
   const result = await mcp.callTool({ name: 'browser_snapshot', arguments: {} });
-  expect(JSON.parse((result.content as { text: string }[])[0]!.text).note).toMatch(/^page blocks snapshots: /);
-});
-
-test('snapshot of a page whose only text is clipped away still says it may be loading', async ({ mcp, fixtureUrl }) => {
-  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/collapsed.html` } });
-  const result = await mcp.callTool({ name: 'browser_snapshot', arguments: {} });
-  expect(JSON.parse((result.content as { text: string }[])[0]!.text).note).toMatch(/no content yet/);
+  expect(JSON.parse((result.content as { text: string }[])[0]!.text).note).toContain('use browser_screenshot');
 });

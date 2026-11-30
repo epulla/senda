@@ -221,6 +221,7 @@ export function snapshotPage(scopeRef?: string): string | null {
         style.overflowX === 'visible' &&
         style.overflowY === 'visible' &&
         style.visibility === 'visible' &&
+        parseFloat(style.opacity) !== 0 &&
         style.contentVisibility !== 'hidden' &&
         el.getClientRects().length > 0;
       return void ((style.display === 'contents' || unclipped) && walk(el, label, inline));
