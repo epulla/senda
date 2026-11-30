@@ -10,8 +10,8 @@ export function snapshotPage(scopeRef?: string): string | null {
       : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(scopeRef)}"]`) }) as FoundRef).el;
   if (!scope) return null;
   document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
-  // Chromium gives content of a closed <details> a size, so it is ruled out by hand.
-  const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary)');
+  // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
+  const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary:first-of-type)');
   const visible = (el: Element) => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && !collapsed(el);
@@ -177,21 +177,27 @@ export function snapshotPage(scopeRef?: string): string | null {
       } else if (node.nodeType === Node.ELEMENT_NODE) visit(node as Element, label, inline);
     }
   };
+  // Text and controls of el on one line, the way they render.
+  const inlineText = (el: Element) => {
+    const saved = buf;
+    buf = [];
+    walk(el, () => '', true);
+    const text = join(buf);
+    buf = saved;
+    return text;
+  };
   const table = (t: Element) => {
     const caption = t.querySelector(':scope > caption');
     const ref = refs.get(t);
-    lines.push(`${ref ? `[${ref}] ` : ''}table:${caption && visible(caption) ? ` ${esc(caption.textContent || '')}` : ''}`);
+    const title = caption && visible(caption) ? inlineText(caption) : '';
+    lines.push(`${ref ? `[${ref}] ` : ''}table:${title ? ` ${title}` : ''}`);
     for (const row of t.querySelectorAll('tr')) {
       if (row.closest('table') !== t || !visible(row)) continue;
       const cells = [...row.children]
         .filter((c) => (c.localName === 'td' || c.localName === 'th') && visible(c))
         .map((c) => {
           if (isControl(c)) return control(c);
-          const saved = buf;
-          buf = [];
-          walk(c, () => '', true);
-          const text = join(buf);
-          buf = saved;
+          const text = inlineText(c);
           const ref = refs.get(c);
           return ref ? `[${ref}] ${text}` : text;
         });

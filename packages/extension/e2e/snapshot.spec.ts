@@ -152,7 +152,8 @@ test('snapshot hides the content of a closed details until its summary opens it'
   await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/details.html` } });
   const closed = await read(mcp);
   expect(closed).toMatch(/\[\d+\] summary "Archived" \(closed\)/);
-  expect(closed).not.toMatch(/Archived secret|Loose secret|Secret link|Wrapped secret/);
+  expect(closed).not.toMatch(/Archived secret|Loose secret|Secret link|Wrapped secret|Extra secret|Caption secret/);
+  expect(closed).toMatch(/table: Grades \[\d+\] summary "Notes" \(closed\)/);
   const ref = closed.match(/\[(\d+)\] summary "Archived"/)![1];
   await mcp.callTool({ name: 'browser_click', arguments: { ref } });
   expect(await read(mcp)).toMatch(/summary "Archived" \(open\)[\s\S]*Archived secret[\s\S]*Secret link[\s\S]*Wrapped secret/);

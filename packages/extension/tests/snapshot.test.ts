@@ -37,6 +37,14 @@ describe('snapshot refs and actions', () => {
     document.querySelector('details')!.setAttribute('open', '');
     expect(snapshotPage()!).toBe('details: [1] summary "More" (open) Loose secret\np: Para secret\n[2] a "Hidden link"');
   });
+  it('shows only the first summary of a closed details, also inside a table caption', () => {
+    document.body.innerHTML =
+      '<details><summary>First</summary><summary>Second secret</summary></details>' +
+      '<table><caption>Grades <details><summary>Notes</summary>Caption secret</details></caption><tr><td>Ana</td></tr></table>';
+    expect(snapshotPage()!).toBe('[1] summary "First" (closed)\n[2] table: Grades [3] summary "Notes" (closed)\nrow: Ana');
+    document.querySelectorAll('details')[1]!.setAttribute('open', '');
+    expect(snapshotPage()!).toContain('table: Grades [3] summary "Notes" (open) Caption secret');
+  });
   it('refs named tabindex widgets and labels checkbox inputs', () => {
     document.body.innerHTML = '<div tabindex="0" aria-label="Widget"></div><label><input type="checkbox"> Accept terms</label>';
     expect(snapshotPage()!).toBe('[1] div "Widget"\n[2] checkbox "Accept terms"');
