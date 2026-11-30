@@ -8,7 +8,8 @@ export type FoundRef = { el: HTMLElement | null; reResolved?: true };
 // so an issued ref never comes to mean another element.
 // Each child frame prints as a "\u0000frame:<index in window.frames>" line; the background fills in its own snapshot.
 // generation (scoped reads): the numbering the ref was published with; if the page now has another, the ref is stale (null).
-export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: string): string | null {
+// limit (scoped reads): the last number set aside for this read; elements past it get no ref.
+export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: string, limit = Number.MAX_SAFE_INTEGER): string | null {
   if (scopeRef != null && generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return null;
   const scope =
     scopeRef == null
@@ -56,7 +57,9 @@ export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: 
       // Upload fields are often hidden behind a button; they still get a ref for browser_upload.
       if ((visible(el) && wantsRef(el)) || el.matches('input[type=file]')) {
         const had = issued.byEl.get(el);
-        const ref = had && issued.byRef.get(had) === el ? Number(had) : ++n;
+        const keep = !!had && issued.byRef.get(had) === el;
+        if (!keep && n >= limit) return;
+        const ref = keep ? Number(had) : ++n;
         if (String(ref) !== had) {
           el.setAttribute('data-senda-ref', String(ref));
           issued.byRef.set(String(ref), el);

@@ -74,7 +74,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
     return { tabId, focused: result, ...(targetInfo.reResolved && { reResolved: true }) };
   } catch (error) {
     // The key press won't happen: forget the target kept in the page.
-    await frame.exec({ func: dropKeyTarget, args: [marker] }).catch(() => undefined);
+    void frame.exec({ func: dropKeyTarget, args: [marker] }).catch(() => undefined);
     throw error;
   }
 }

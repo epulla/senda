@@ -141,6 +141,13 @@ describe('snapshot refs and actions', () => {
     expect(snapshotPage('1', 0, 'outdated')).toBeNull();
     expect(document.querySelectorAll('[data-senda-ref]')).toHaveLength(2);
   });
+  it('a scoped read numbers new elements only inside its block', () => {
+    document.body.innerHTML = '<ul aria-label="Tasks"><li><button>Edit</button></li></ul>';
+    snapshotPage();
+    const li = document.querySelector('li')!;
+    for (const name of ['A', 'B', 'C']) li.append(Object.assign(document.createElement('button'), { textContent: name }));
+    expect(snapshotPage('1', 10, frameInfo().generation, 12)).toBe('[1] ul "Tasks"\n[2] button "Edit"\n[11] button "A"\n[12] button "B"\nbutton "C"');
+  });
   it('a click from before a newer full snapshot is stale', () => {
     snapshotPage();
     const before = frameInfo().generation;

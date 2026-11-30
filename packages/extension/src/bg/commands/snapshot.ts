@@ -68,24 +68,29 @@ const saveFrames = (tabId: number, frames?: RefFrame[]) =>
     else delete all[tabId];
   });
 const lastIssued = (frames: RefFrame[] = []) => Math.max(0, ...frames.flatMap((f) => f.ranges.map(([, last]) => last)));
-// After a scoped read the owning frame may have numbered new elements; those numbers (all above every issued ref) are its too.
-// Only for the same document and numbering the frame was published with; anything else leaves the map as it is.
-const claim = (tabId: number, frameId: number, info: { lastRef: number; generation: string } | undefined, documentId?: string) =>
-  editFrames((all) => {
+// A scoped read may number new elements; their numbers are set aside for its frame before it runs, so a read that runs or
+// answers late can never hand out numbers a later read also uses.
+const BLOCK = 1000;
+const reserve = async (tabId: number, frameId: number) => {
+  let block: [number, number] | undefined;
+  await editFrames((all) => {
     const owner = all[tabId]?.find((f) => f.frameId === frameId);
+    if (!owner) return;
     const from = lastIssued(all[tabId]) + 1;
-    if (!owner || !info || info.generation !== owner.generation || (documentId && owner.documentId && documentId !== owner.documentId)) return;
-    if (info.lastRef >= from) owner.ranges.push([from, info.lastRef]);
+    block = [from, from + BLOCK - 1];
+    owner.ranges.push(block);
   });
+  return block;
+};
 // A frame that doesn't answer in time fails the scoped read; a late answer is never used.
 const SCOPED_MS = 5000;
-const inTime = <T>(work: Promise<T>) =>
-  Promise.race([
-    work,
-    new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new CommandError(ErrorCode.TIMEOUT, 'The frame did not answer in time; take a new snapshot.')), SCOPED_MS),
-    ),
-  ]);
+const inTime = <T>(work: Promise<T>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CommandError(ErrorCode.TIMEOUT, 'The frame did not answer in time; take a new snapshot.')), SCOPED_MS);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
 // Fills each child frame's marker (or the end of its parent, for frames inside inline text) with that frame's own snapshot,
 // indented under "[iframe <origin>]", numbering its refs after every ref before it (top page first, then frames in page order),
 // and remembers each frame's refs for the ref commands.
@@ -176,17 +181,16 @@ async function addFrames(tabId: number, text: string, deadline: number, parts: A
   await saveFrames(tabId, frames);
   return out;
 }
-// A ref inside a child frame: snapshot just that element there; new elements get numbers above every issued ref.
+// A ref inside a child frame: snapshot just that element there; new elements get numbers from a block set aside for it.
 async function frameScope(tabId: number, ref: string) {
   const n = Number(ref);
   const frames = (await refFramesItem.getValue())[tabId];
   const owner = frames?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
   if (!owner) return undefined;
   const frame = await resolveRef(tabId, ref);
-  const [{ result } = {}] = await inTime(frame.exec({ func: snapshotPage, args: [ref, lastIssued(frames), owner.generation] }));
+  const [from, limit] = (await reserve(tabId, owner.frameId))!;
+  const [{ result } = {}] = await inTime(frame.exec({ func: snapshotPage, args: [ref, from - 1, owner.generation, limit] }));
   if (typeof result !== 'string') throw refNotFound(ref);
-  const [{ result: after } = {}] = await inTime(frame.exec({ func: frameInfo }));
-  await claim(tabId, owner.frameId, after, owner.documentId);
   return { text: result.replace(MARKERS, '[iframe]'), host: hostOf(owner.url) || 'unknown' };
 }
 // An empty read may be a page still loading or one whose content the snapshot cannot reach (WhatsApp-style layouts, canvas).
@@ -214,8 +218,8 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
     return { tabId, url: tab.url, title: tab.title, snapshot: wrapExternal(scoped.host, scoped.text) };
   }
   const published = (await refFramesItem.getValue())[tabId];
-  const issued = lastIssued(published);
   const topGeneration = published?.find((f) => f.frameId === 0)?.generation ?? '';
+  const block = p.ref === undefined ? undefined : await reserve(tabId, 0);
   const deadline = Date.now() + 8000;
   const left = () => deadline - Date.now();
   let busy = false;
@@ -232,7 +236,7 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
           const [{ result: text, documentId } = {} as { result?: string | null; documentId?: string }] = await browser.scripting.executeScript({
             target: { tabId },
             func: snapshotPage,
-            args: p.ref === undefined ? [] : [p.ref, issued, topGeneration],
+            args: p.ref === undefined ? [] : [p.ref, (block?.[0] ?? 1) - 1, topGeneration, block?.[1] ?? Number.MAX_SAFE_INTEGER],
           } as any);
           topDoc = documentId;
           return text as string | null | undefined;
@@ -256,7 +260,6 @@ async function read(p: { ref?: string; tabId?: number }, tabId: number) {
   // Each frame's text counts as read from its own site; addFrames adds the frames' parts.
   const parts = [{ host: origin, text: text.replace(MARKERS, '') }];
   if (p.ref !== undefined) {
-    if (result !== undefined) await claim(tabId, 0, await run(tabId, frameInfo)().catch(() => undefined), topDoc);
     text = text.replace(MARKERS, '[iframe]');
   } else if (result !== undefined) {
     const stitched = await addFrames(tabId, text, Math.max(deadline, Date.now() + 2000), parts, topDoc);

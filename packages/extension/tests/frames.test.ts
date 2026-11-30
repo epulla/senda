@@ -114,7 +114,7 @@ it('finds a frame that sits only inside inline text and puts it after the page t
   expect(snapshot).toContain('row: [1] button "Top" |\n[iframe https://widget.test]\n  [2] input "Name"');
 });
 
-it('a scoped read numbers new elements above every issued ref, so old refs keep their frame', async () => {
+it('a scoped read numbers new elements from a block set aside above every issued ref, so old refs keep their frame', async () => {
   const state = await setup();
   await state.refFramesItem.setValue({
     5: [
@@ -128,7 +128,7 @@ it('a scoped read numbers new elements above every issued ref, so old refs keep 
   expect(offsets).toEqual({ widget: 5 });
   expect((await state.refFramesItem.getValue())[5]!.map((f) => [f.documentId, f.ranges])).toEqual([
     ['top', [[1, 2]]],
-    ['widget', [[3, 4], [6, 7]]],
+    ['widget', [[3, 4], [6, 1005]]],
     ['inner', [[5, 5]]],
   ]);
   const { resolveRef } = await import('../src/bg/commands/shared');
@@ -275,19 +275,34 @@ it('after a renumbering whose map was never saved, a scoped read and the old ref
   await expect((await import('../src/bg/commands/click')).default({ ref: '1', tabId: 5 })).rejects.toMatchObject({ code: ErrorCode.REF_NOT_FOUND });
 });
 
-it('a scoped read in a frame that never answers times out and claims nothing', async () => {
+it('a scoped read that times out and runs late can only number elements inside its own block', async () => {
   const state = await setup();
-  const published = [{ ...frame(0, 'top', [], 'https://site.test'), ranges: [[1, 2]] as [number, number][] }, { ...frame(7, 'widget', [0], 'https://widget.test'), ranges: [[3, 4]] as [number, number][] }];
-  await state.refFramesItem.setValue({ 5: published });
+  const widget = frame(7, 'widget', [0], 'https://widget.test');
+  const inner = frame(9, 'inner', [1], 'https://inner.test');
+  await state.refFramesItem.setValue({
+    5: [{ ...frame(0, 'top', [], 'https://site.test'), ranges: [[1, 2]] }, { ...widget, ranges: [[3, 4]] }, { ...inner, ranges: [[5, 6]] }],
+  });
+  const blocks: Record<string, [number, number]> = {};
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
-    vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((() => new Promise(() => {})) as any);
-    const read = (await import('../src/bg/commands/snapshot')).default({ ref: '3', tabId: 5 });
-    const settled = expect(read).rejects.toMatchObject({ code: ErrorCode.TIMEOUT });
+    vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ target, args }: any) => {
+      const doc = target.documentIds[0];
+      blocks[doc] = [args[1] + 1, args[3]];
+      // The widget's read never answers in time (it would run late); the inner frame's answers at once.
+      return doc === 'widget' ? new Promise(() => {}) : [{ result: '[5] button "Old"' }];
+    }) as any);
+    const snapshot = (await import('../src/bg/commands/snapshot')).default;
+    const late = snapshot({ ref: '3', tabId: 5 });
+    const settled = expect(late).rejects.toMatchObject({ code: ErrorCode.TIMEOUT });
     await vi.advanceTimersByTimeAsync(6000);
     await settled;
-    expect((await state.refFramesItem.getValue())[5]).toEqual(published);
+    await snapshot({ ref: '5', tabId: 5 });
   } finally {
     vi.useRealTimers();
   }
+  const [w, i] = [blocks.widget!, blocks.inner!];
+  expect(w[1] < i[0] || i[1] < w[0]).toBe(true);
+  const { resolveRef } = await import('../src/bg/commands/shared');
+  expect((await resolveRef(5, String(w[0]))).frame).toMatchObject({ documentId: 'widget' });
+  expect((await resolveRef(5, String(i[0]))).frame).toMatchObject({ documentId: 'inner' });
 });
