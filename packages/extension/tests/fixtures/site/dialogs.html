@@ -3,6 +3,6 @@
 <button onclick="alert('Noted'); out.textContent = 'alerted'">Note</button>
 <button onclick="out.textContent = 'name: ' + prompt('Your name?', 'Ana')">Rename</button>
 <button onclick="setTimeout(() => (out.textContent = confirm('Later?') ? 'later yes' : 'later no'), 300)">Later</button>
-<button onclick="keptConfirm('Kept?')">Kept native</button>
+<button onclick="out.textContent = keptConfirm('Kept?') ? 'kept yes' : 'kept no'">Kept native</button>
 <p id="out">idle</p>
 <script>const keptConfirm = window.confirm.bind(window);</script>

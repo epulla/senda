@@ -4,10 +4,13 @@ import { wrapExternal } from '../core/snapshot-format';
 import { isAgentTab } from './agent-tabs';
 import { CommandError } from './commands/shared';
 const TIMEOUT = 'timeout' as const;
-export const pageDialog = () =>
+// acted: the blocked step may already have clicked, so retrying blindly could do it twice.
+export const pageDialog = (acted = false) =>
   new CommandError(
     ErrorCode.PAGE_DIALOG,
-    'The page is showing a browser dialog (alert, confirm or prompt) that Senda could not answer. Ask the user to answer it in the browser, then try again.',
+    acted
+      ? 'The page opened a browser dialog (alert, confirm or prompt) that Senda could not answer; the click may already have happened. Ask the user to answer it in the browser, then take a snapshot to check the result before trying again.'
+      : 'The page is showing a browser dialog (alert, confirm or prompt) that Senda could not answer. Ask the user to answer it in the browser, then try again.',
   );
 // Runs in the page's own world. A native dialog that is already open blocks the page, so it gives up after 1 s.
 function inPage<T>(tabId: number, func: () => T) {
@@ -23,8 +26,8 @@ export async function guardTab(tabId: number): Promise<void> {
   if ((await inPage(tabId, installDialogGuard)) === TIMEOUT) throw pageDialog();
 }
 // Bounds an injected step that a native dialog can block.
-export const bounded = <T>(work: Promise<T>, ms = 5000) =>
-  Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(pageDialog()), ms))]);
+export const bounded = <T>(work: Promise<T>, acted = false, ms = 5000) =>
+  Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(pageDialog(acted)), ms))]);
 const valid = (record: any): record is DialogRecord =>
   ['alert', 'confirm', 'prompt'].includes(record?.type) &&
   ['ok', 'cancelled'].includes(record?.answer) &&

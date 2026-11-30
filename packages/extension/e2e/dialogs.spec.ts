@@ -38,11 +38,16 @@ test('alert is answered OK, prompt is cancelled, and a later confirm shows up on
   expect(later.snapshot).toContain('p: later no');
 });
 
-test('a dialog the guard cannot catch stops the click with PAGE_DIALOG instead of hanging', async ({ context, mcp, fixtureUrl }) => {
+test('a dialog the guard cannot catch stops the click with PAGE_DIALOG, and the result is checked after the user answers', async ({ context, mcp, fixtureUrl }) => {
   const ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
-  // Playwright dismisses dialogs nobody listens to; a listener that never answers keeps it open like a real browser.
-  context.pages().find((page) => page.url().endsWith('/site/dialogs.html'))!.on('dialog', () => {});
+  // Playwright dismisses dialogs nobody listens to; holding it keeps it open like a real browser until the "user" answers.
+  const tab = context.pages().find((page) => page.url().endsWith('/site/dialogs.html'))!;
+  const held = new Promise<import('@playwright/test').Dialog>((resolve) => tab.once('dialog', resolve));
   const start = Date.now();
-  expect((await call(mcp, 'browser_click', { ref: ref('Kept native') })).error).toContain('PAGE_DIALOG');
+  const blocked = (await call(mcp, 'browser_click', { ref: ref('Kept native') })).error;
+  expect(blocked).toContain('PAGE_DIALOG');
+  expect(blocked).toContain('may already have happened');
   expect(Date.now() - start).toBeLessThan(15_000);
+  await (await held).accept();
+  expect((await call(mcp, 'browser_snapshot')).snapshot).toContain('p: kept yes');
 });

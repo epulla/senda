@@ -48,7 +48,7 @@ export default async function click(p: { ref: string; tabId?: number }) {
       allowAlways: true,
     });
   await bounded(browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] }));
-  const [{ result } = {}] = await bounded(browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref] }));
+  const [{ result } = {}] = await bounded(browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref] }), true);
   if (!result) throw refNotFound(p.ref);
   return { tabId, ...result };
 }

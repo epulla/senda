@@ -118,7 +118,8 @@ The server listens on `127.0.0.1:18765` (set `SENDA_PORT` to change it) and keep
 | `browser_list` | List connected browsers by name and id. |
 | `browser_navigate` | Open a URL. |
 | `browser_snapshot` | Read the page (or one element) as text with element refs. |
-| `browser_click` / `browser_type` | Click an element or type into a field by ref. Page alert/confirm/prompt never block: Senda answers OK/Cancel and reports them; to say yes, you click it yourself. |
+| `browser_click` / `browser_type` | Click an element or type into a field by ref. |
+| Page dialogs | In agent tabs Senda answers alert/confirm/prompt with OK/Cancel and reports them; to say yes, click it yourself. One Senda can't catch stops the command with `PAGE_DIALOG`. |
 | `browser_select` | Pick a dropdown option by value or label (`browser_type` on a dropdown does the same). |
 | `browser_press_key` | Press a key; returns focused element. |
 | `browser_scroll` | Scroll the page. |
