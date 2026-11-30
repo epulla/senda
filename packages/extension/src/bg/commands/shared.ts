@@ -1,5 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { isAgentTab, listAgentIds, untrackAgentTab } from '../agent-tabs';
+import { guardTab } from '../dialogs';
 export class CommandError extends Error {
   constructor(
     public code: ErrorCode,
@@ -15,15 +16,20 @@ export const LEAVE_HINT =
   "The page may be showing a 'Leave site?' dialog (unsaved changes). Ask the user to click Leave, or use the page's own Cancel button.";
 // Tabs whose navigation never started, likely held by a "Leave site?" dialog that blocks the page's scripts.
 const stalledTabs = new Set<number>();
+// Every command starts here: the tab also gets the native-dialog guard, and an accept armed for an earlier command is dropped.
 export async function target(tabId?: number, create = false): Promise<number> {
   const id = await pickTab(tabId, create);
-  if (!stalledTabs.has(id)) return id;
+  if (!stalledTabs.has(id)) {
+    if (id >= 0) await guardTab(id, true);
+    return id;
+  }
   const responds = await Promise.race([
     browser.scripting.executeScript({ target: { tabId: id }, func: () => true }).then(() => true, () => true),
     new Promise<boolean>((resolve) => setTimeout(resolve, 1000, false)),
   ]);
   if (!responds) throw new CommandError(ErrorCode.PAGE_DIALOG, LEAVE_HINT);
   stalledTabs.delete(id);
+  await guardTab(id, true);
   return id;
 }
 async function pickTab(tabId?: number, create = false): Promise<number> {

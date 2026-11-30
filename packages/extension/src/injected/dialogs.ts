@@ -3,10 +3,11 @@
 export type DialogRecord = { type: 'alert' | 'confirm' | 'prompt'; message: string; answer: 'ok' | 'cancelled' | 'accepted' };
 
 // alert → OK, confirm → Cancel, prompt → Cancel; each is recorded for the next command's result.
-// An armed message (approved by the user) is accepted once instead.
-export function installDialogGuard(): void {
+// An armed message (approved by the user) is accepted once instead; disarm drops it (a new command started).
+export function installDialogGuard(disarm = false): void {
   const key = Symbol.for('senda.dialogs');
-  if ((window as any)[key]) return;
+  const existing = (window as any)[key];
+  if (existing) return void (disarm && existing.arm(null));
   const records: DialogRecord[] = [];
   let armed: { message: string; text?: string; until: number } | null = null;
   const claim = (message: unknown) => {
