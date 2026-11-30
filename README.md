@@ -117,7 +117,7 @@ The server listens on `127.0.0.1:18765` (set `SENDA_PORT` to change it) and keep
 | `senda_pairing_code` | Show the pairing code to paste into the Senda setup page. |
 | `browser_list` | List connected browsers by name and id. |
 | `browser_navigate` | Open a URL. |
-| `browser_snapshot` | Read the page (or one element) as text with element refs. |
+| `browser_snapshot` | Read the page (or one element) as text with element refs, including inside iframes. |
 | `browser_click` / `browser_type` | Click an element or type into a field by ref. |
 | `browser_select` | Pick a dropdown option by value or label (`browser_type` on a dropdown does the same). |
 | `browser_press_key` | Press a key; returns focused element. |
