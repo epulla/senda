@@ -31,6 +31,12 @@ describe('snapshot refs and actions', () => {
     document.querySelector('a')!.getBoundingClientRect = () => ({ width: 10, height: 10 }) as DOMRect;
     expect(snapshotPage()!).toBe('[1] summary "Menu" (open)\n[2] a "Item"');
   });
+  it('shows only the summary of a closed details, and its content once open', () => {
+    document.body.innerHTML = '<details><summary>More</summary>Loose secret<p>Para secret</p><a href="/x">Hidden link</a></details>';
+    expect(snapshotPage()!).toBe('[1] summary "More" (closed)');
+    document.querySelector('details')!.setAttribute('open', '');
+    expect(snapshotPage()!).toBe('details: [1] summary "More" (open) Loose secret\np: Para secret\n[2] a "Hidden link"');
+  });
   it('refs named tabindex widgets and labels checkbox inputs', () => {
     document.body.innerHTML = '<div tabindex="0" aria-label="Widget"></div><label><input type="checkbox"> Accept terms</label>';
     expect(snapshotPage()!).toBe('[1] div "Widget"\n[2] checkbox "Accept terms"');

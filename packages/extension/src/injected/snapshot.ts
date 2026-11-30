@@ -10,9 +10,11 @@ export function snapshotPage(scopeRef?: string): string | null {
       : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(scopeRef)}"]`) }) as FoundRef).el;
   if (!scope) return null;
   document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
+  // Chromium gives content of a closed <details> a size, so it is ruled out by hand.
+  const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary)');
   const visible = (el: Element) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
+    return r.width > 0 && r.height > 0 && !collapsed(el);
   };
   const esc = (s: string) => s.replace(/\s+/g, ' ').trim();
   const controlRoles = /^(button|link|checkbox|radio|switch|tab|menuitem|menuitemcheckbox|menuitemradio|option|textbox|searchbox|combobox|slider|spinbutton)$/;
@@ -168,9 +170,11 @@ export function snapshotPage(scopeRef?: string): string | null {
     } else lines.push(`${label()}: ${join(parts)}`);
   };
   const walk = (el: Element | Document['body'], label: () => string, inline: boolean) => {
+    const closed = el.localName === 'details' && !el.hasAttribute('open');
     for (const node of el.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE) buf.push({ text: node.textContent || '' });
-      else if (node.nodeType === Node.ELEMENT_NODE) visit(node as Element, label, inline);
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!closed) buf.push({ text: node.textContent || '' });
+      } else if (node.nodeType === Node.ELEMENT_NODE) visit(node as Element, label, inline);
     }
   };
   const table = (t: Element) => {
@@ -215,6 +219,7 @@ export function snapshotPage(scopeRef?: string): string | null {
     // display: contents boxes and unclipped 0-size wrappers (apps like WhatsApp Web mount into one) have no size, but their children
     // render normally.
     if (!visible(el)) {
+      if (collapsed(el)) return;
       const style = getComputedStyle(el);
       // Needs a layout box (none under display: none) and must not hide or skip its own content.
       const unclipped =

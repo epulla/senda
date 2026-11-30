@@ -147,3 +147,13 @@ test('snapshot of a page with visible text it cannot reach suggests a screenshot
   const result = await mcp.callTool({ name: 'browser_snapshot', arguments: {} });
   expect(JSON.parse((result.content as { text: string }[])[0]!.text).note).toContain('use browser_screenshot');
 });
+
+test('snapshot hides the content of a closed details until its summary opens it', async ({ mcp, fixtureUrl }) => {
+  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/details.html` } });
+  const closed = await read(mcp);
+  expect(closed).toMatch(/\[\d+\] summary "Archived" \(closed\)/);
+  expect(closed).not.toMatch(/Archived secret|Loose secret|Secret link|Wrapped secret/);
+  const ref = closed.match(/\[(\d+)\] summary "Archived"/)![1];
+  await mcp.callTool({ name: 'browser_click', arguments: { ref } });
+  expect(await read(mcp)).toMatch(/summary "Archived" \(open\)[\s\S]*Archived secret[\s\S]*Secret link[\s\S]*Wrapped secret/);
+});
