@@ -142,7 +142,7 @@ export function probeFileInput(ref: string, token: string): { error: 'missing' |
   const input = [el, el.localName === 'label' ? byId(el.getAttribute('for')) : null, byId(el.getAttribute('aria-controls')), inside.length === 1 ? inside[0] : null].find(isFile)
     ?? (inside.length === 0 && near.length === 1 ? (near[0] as HTMLInputElement) : undefined);
   if (!input) return { error: inside.length > 1 || near.length > 1 ? 'ambiguous' : 'none' };
-  if (input.disabled) return { error: 'disabled' };
+  if (input.matches(':disabled')) return { error: 'disabled' };
   ((globalThis as any).__sendaUploads ??= {})[token] = { input, parts: [] } satisfies Upload;
   return { multiple: input.multiple };
 }
@@ -169,7 +169,7 @@ export function attachFiles(
   delete uploads?.[token];
   if (self.origin !== origin || origin === 'null') return { error: 'ORIGIN_CHANGED' };
   const input = upload?.input;
-  if (!input?.isConnected || input.type !== 'file' || input.disabled || (files.length > 1 && !input.multiple)) return { error: 'missing' };
+  if (!input?.isConnected || input.type !== 'file' || input.matches(':disabled') || (files.length > 1 && !input.multiple)) return { error: 'missing' };
   const transfer = new DataTransfer();
   files.forEach((file, i) => transfer.items.add(new File(upload!.parts[i] ?? [], file.name, { type: file.type, lastModified: file.lastModified })));
   input.files = transfer.files;

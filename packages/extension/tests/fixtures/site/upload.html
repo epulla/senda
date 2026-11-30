@@ -3,6 +3,7 @@
 <input type="file" aria-label="Many" multiple onchange="out.textContent = [...this.files].map((f) => `${f.name}:${f.size}`).join(',')">
 <form><button type="button" onclick="this.form.hidden_file.click()">Attach timesheet</button>
 <input type="file" name="hidden_file" hidden onchange="out.textContent = [...this.files].map((f) => `${f.name}:${f.size}`).join(',')"></form>
+<fieldset disabled><input type="file" aria-label="Locked"></fieldset>
 <p id="out"></p>
 <iframe id="cross" title="cross" width="400" height="120"></iframe>
 <script>document.getElementById('cross').src = location.origin.replace('127.0.0.1', 'localhost') + '/site/upload-frame.html';</script>

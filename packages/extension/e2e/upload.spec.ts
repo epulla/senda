@@ -1,5 +1,6 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { test, expect } from './fixtures';
 
 const call = async (mcp: Client, name: string, args: Record<string, unknown> = {}) => {
@@ -38,6 +39,27 @@ test('attaches one file, several files and a file behind a button; attached file
   await expect(tab.locator('#out')).toHaveText('d.txt:1');
   expect((await call(mcp, 'browser_files')).data).toEqual([]);
   await expect(panel.getByText('No files yet.', { exact: false })).toBeVisible();
+});
+
+test('keeps every byte across the 8 MB piece boundary and refuses a field in a disabled fieldset', async ({ context, mcp, fixtureUrl, openSidepanel }) => {
+  const panel = await openSidepanel();
+  const size = 8 * 1024 * 1024 + 3;
+  const bytes = Buffer.from(Uint8Array.from({ length: size }, (_, i) => (i * 7 + (i >> 13)) % 256));
+  await panel.locator('input[type=file][multiple]').setInputFiles({ name: 'big.bin', mimeType: 'application/octet-stream', buffer: bytes });
+  await expect(panel.getByText('big.bin', { exact: true })).toBeVisible();
+  const [{ id }] = (await call(mcp, 'browser_files')).data;
+  await mcp.callTool({ name: 'browser_navigate', arguments: { url: `${fixtureUrl}/site/upload.html` } });
+  let text = '';
+  await expect.poll(async () => (text = String((await call(mcp, 'browser_snapshot')).data?.snapshot)).includes('Locked')).toBe(true);
+  const ref = (name: string) => text.match(new RegExp(`\\[(\\d+)\\] input "${name}"`))![1];
+  expect((await call(mcp, 'browser_upload', { ref: ref('Locked'), fileIds: [id] })).error).toContain('disabled');
+  expect((await call(mcp, 'browser_upload', { ref: ref('Single'), fileIds: [id] })).data.accepted).toEqual(['big.bin']);
+  const got = await page(context).evaluate(async () => {
+    const file = document.querySelector('input')!.files![0]!;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+    return { size: file.size, sha: [...digest].map((b) => b.toString(16).padStart(2, '0')).join('') };
+  });
+  expect(got).toEqual({ size, sha: createHash('sha256').update(bytes).digest('hex') });
 });
 
 test('asks first; a denied card or a page that changed site attaches nothing and keeps the file', async ({ context, mcp, fixtureUrl, openSidepanel }) => {

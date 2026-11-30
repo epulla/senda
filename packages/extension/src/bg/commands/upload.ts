@@ -96,8 +96,11 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
       await frame.check();
     }
     // Anything may have changed while the card was open: settings, the tab's group, the files themselves.
-    await blocked();
-    if (!(await isAgentTab(tabId))) throw new CommandError(ErrorCode.DENIED_BY_USER, 'The tab left the 🤖 MCP group; nothing was attached.');
+    const stillAllowed = async () => {
+      await blocked();
+      if (!(await isAgentTab(tabId))) throw new CommandError(ErrorCode.DENIED_BY_USER, 'The tab left the 🤖 MCP group; nothing was attached.');
+    };
+    await stillAllowed();
     if ((await current()).some((file) => !file)) throw removed();
     for (const [index, file] of picked.entries())
       for (let at = 0; at < file.size; at += CHUNK) {
@@ -105,18 +108,25 @@ async function attach(p: { ref: string; fileIds: string[] }, tabId: number) {
         const [{ result: kept } = {}] = await frame.exec({ func: receiveChunk, args: [token, origin, index, base64(bytes)] });
         if (!kept) throw originChanged();
       }
-    if ((await current()).some((file) => !file)) throw removed();
-    const [{ result } = {}] = await frame.exec({
-      func: attachFiles,
-      args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt }))],
-    });
-    if (result?.error === 'ORIGIN_CHANGED') throw originChanged();
-    if (result?.error === 'missing')
-      throw new CommandError(ErrorCode.REF_NOT_FOUND, `The file field changed or went away; take a new snapshot. ${MANUAL}`);
-    if (!result || 'error' in result)
-      throw new CommandError(ErrorCode.INVALID_PARAMS, `The page did not take the file(s); it may only accept drag and drop. ${MANUAL}`);
-    await fileStore.remove(p.fileIds);
-    return { tabId, accepted: result.accepted };
+    // Same checks again right before the field gets the files, which also takes them out of Senda.
+    await stillAllowed();
+    const taken = await fileStore.take(p.fileIds);
+    if (!taken) throw removed();
+    try {
+      const [{ result } = {}] = await frame.exec({
+        func: attachFiles,
+        args: [token, origin, picked.map((file) => ({ name: file.name, type: file.type, lastModified: file.addedAt }))],
+      });
+      if (result?.error === 'ORIGIN_CHANGED') throw originChanged();
+      if (result?.error === 'missing')
+        throw new CommandError(ErrorCode.REF_NOT_FOUND, `The file field changed or went away; take a new snapshot. ${MANUAL}`);
+      if (!result || 'error' in result)
+        throw new CommandError(ErrorCode.INVALID_PARAMS, `The page did not take the file(s); it may only accept drag and drop. ${MANUAL}`);
+      return { tabId, accepted: result.accepted };
+    } catch (error) {
+      await fileStore.restore(taken);
+      throw error;
+    }
   } catch (error) {
     await frame.exec({ func: dropUpload, args: [token] }).catch(() => undefined);
     throw error;

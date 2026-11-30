@@ -9,7 +9,14 @@ vi.mock('../src/bg/approvals', () => ({ requestApproval: vi.fn(async () => 'allo
 type State = typeof import('../src/bg/state');
 const run = async (
   probe: unknown,
-  { kept = true, names = 2, blocked = [] as string[], during = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>) } = {},
+  {
+    kept = true,
+    names = 2,
+    blocked = [] as string[],
+    during = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
+    onChunk = undefined as undefined | ((state: State, ids: string[]) => Promise<unknown>),
+    attached = undefined as unknown,
+  } = {},
 ) => {
   stubBrowserWithoutTabGroups();
   vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({ id: 5, url: 'https://site.test/form' } as any);
@@ -26,8 +33,8 @@ const run = async (
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func, args }: any) => {
     calls.push(func.name);
     if (func.name === 'probeFileInput') return [{ result: probe }];
-    if (func.name === 'receiveChunk') return chunks.push(args), [{ result: kept }];
-    if (func.name === 'attachFiles') return [{ result: { accepted: args[2].map((f: { name: string }) => f.name) } }];
+    if (func.name === 'receiveChunk') return await onChunk?.(state, ids), chunks.push(args), [{ result: kept }];
+    if (func.name === 'attachFiles') return [{ result: attached ?? { accepted: args[2].map((f: { name: string }) => f.name) } }];
     return [{ result: 'https://site.test' }];
   }) as any);
   const upload = (await import('../src/bg/commands/upload')).default;
@@ -83,4 +90,21 @@ it('refuses a second call for a file that is still being attached', async () => 
   await expect(upload({ ref: '4', fileIds: [ids[0]!], tabId: 5 })).rejects.toThrow('already being attached');
   release!();
   await expect(result).resolves.toMatchObject({ accepted: ['a.txt', 'b.csv'] });
+});
+
+it.each([
+  ['the user removes a file', async (state: State, ids: string[]) => state.fileStore.remove([ids[0]!]), ErrorCode.INVALID_PARAMS, 1],
+  ['the site gets blocked', async (state: State) => state.settingsItem.setValue({ ...(await state.settingsItem.getValue()), blockedDomains: ['site.test'] }), ErrorCode.DOMAIN_BLOCKED, 2],
+  ['the tab leaves the agent group', async () => (await import('../src/bg/agent-tabs')).untrackAgentTab(5), ErrorCode.DENIED_BY_USER, 2],
+])('attaches nothing when, while the bytes travel, %s', async (_, onChunk, code, left) => {
+  const run_ = await run({ multiple: true }, { onChunk });
+  await expect(run_.result).rejects.toMatchObject({ code });
+  expect(run_.calls).not.toContain('attachFiles');
+  expect(await run_.left()).toBe(left);
+});
+
+it('puts the files back when the page does not take them', async () => {
+  const { result, left } = await run({ multiple: true }, { attached: { error: 'rejected' } });
+  await expect(result).rejects.toMatchObject({ code: ErrorCode.INVALID_PARAMS });
+  expect(await left()).toBe(2);
 });

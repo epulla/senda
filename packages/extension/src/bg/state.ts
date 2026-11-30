@@ -66,6 +66,7 @@ async function files<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) =
       const request = run(tx.objectStore('files'));
       tx.oncomplete = () => resolve(request?.result as T);
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
     });
   } finally {
     db.close();
@@ -83,6 +84,26 @@ export const fileStore = {
   list: () => files<StoredFile[]>('readonly', (store) => store.getAll()),
   async remove(ids: string[]) {
     await files('readwrite', (store) => ids.forEach((id) => store.delete(id)));
+    await filesChanged();
+  },
+  // Removes and returns the files in one step, or none if any is gone: an upload takes them right before attaching, so a removal
+  // or expiry either wins before (nothing attached) or finds them already taken.
+  async take(ids: string[]) {
+    let taken = null as StoredFile[] | null;
+    await files('readwrite', (store) => {
+      const all = store.getAll();
+      all.onsuccess = () => {
+        const found = ids.map((id) => (all.result as StoredFile[]).find((file) => file.id === id));
+        if (found.some((file) => !file)) return;
+        taken = found as StoredFile[];
+        ids.forEach((id) => store.delete(id));
+      };
+    });
+    if (taken) await filesChanged();
+    return taken;
+  },
+  async restore(records: StoredFile[]) {
+    await files('readwrite', (store) => records.forEach((record) => store.put(record)));
     await filesChanged();
   },
   async purge(now = Date.now()) {
