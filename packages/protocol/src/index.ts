@@ -14,6 +14,7 @@ export enum ErrorCode {
   DOMAIN_BLOCKED = 'DOMAIN_BLOCKED',
   TIMEOUT = 'TIMEOUT',
   TAB_GONE = 'TAB_GONE',
+  ORIGIN_CHANGED = 'ORIGIN_CHANGED',
   WINDOW_HIDDEN = 'WINDOW_HIDDEN',
   PAGE_DIALOG = 'PAGE_DIALOG',
   UNSUPPORTED_IN_BROWSER = 'UNSUPPORTED_IN_BROWSER',
@@ -73,6 +74,8 @@ export const methods = {
     .object({ dx: z.number().optional(), dy: z.number().optional(), ref: z.string().optional(), tabId })
     .strict(),
   screenshot: z.object({ ref: z.string().optional(), fullPage: z.boolean().optional(), tabId }).strict(),
+  files: z.object({}).strict(),
+  upload: z.object({ ref: z.string(), fileIds: z.array(z.string()).min(1), tabId }).strict(),
   back: z.object({ tabId }).strict(),
   forward: z.object({ tabId }).strict(),
   tabs: z

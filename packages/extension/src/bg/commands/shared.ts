@@ -1,5 +1,6 @@
 import { ErrorCode } from '@senda/protocol';
 import { isAgentTab, listAgentIds, untrackAgentTab } from '../agent-tabs';
+import { refFramesItem, settingsItem, type RefFrame } from '../state';
 import { guardTab } from '../dialogs';
 export class CommandError extends Error {
   constructor(
@@ -12,6 +13,74 @@ export class CommandError extends Error {
 }
 export const refNotFound = (ref: string) =>
   new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} not found; the page may have replaced it and no single match was left; take a new snapshot.`);
+export const isBlocked = (blocked: string[], url: string) => {
+  let host = '';
+  try {
+    host = new URL(url).host;
+  } catch {}
+  return blocked.some((d) => host === d || host.endsWith(`.${d}`));
+};
+// documentIds pins the exact document (Chromium); elsewhere the frame id is the best there is.
+export const frameTarget = (tabId: number, frame: Pick<RefFrame, 'frameId' | 'documentId'>) =>
+  frame.documentId ? { tabId, documentIds: [frame.documentId] } : { tabId, frameIds: [frame.frameId] };
+type Exec = (options: { func: (...args: any[]) => unknown; args?: unknown[] } | { files: string[] }) => Promise<Array<{ result?: any }>>;
+// The frame that owns a ref in the tab's last snapshot (the top page unless a child frame's range holds it), with a runner for scripts there.
+// check() runs after an approval: it throws ORIGIN_CHANGED if that frame is gone or shows another site.
+// frame is set only for a child frame, with the top page's host for the approval card.
+export async function resolveRef(
+  tabId: number,
+  ref: string,
+): Promise<{ url: string; exec: Exec; check: () => Promise<void>; generation: string; frame?: { frameId: number; documentId?: string; pageHost: string } }> {
+  const n = Number(ref);
+  const published = (await refFramesItem.getValue())[tabId];
+  const frame = published?.find((f) => f.frameId !== 0 && f.ranges.some(([first, last]) => n >= first && n <= last));
+  if (!frame) {
+    const url = (await browser.tabs.get(tabId)).url || '';
+    return {
+      url,
+      // The numbering the AI's refs came from, as published with the map; none published fails the in-page check.
+      generation: published?.find((f) => f.frameId === 0)?.generation ?? '',
+      exec: (options) => browser.scripting.executeScript({ ...options, target: { tabId } } as any) as any,
+      check: () => assertSameTarget(tabId, url),
+    };
+  }
+  const blocked = (await settingsItem.getValue()).blockedDomains;
+  if (isBlocked(blocked, frame.url) || isBlocked(blocked, frame.origin))
+    throw new CommandError(ErrorCode.DOMAIN_BLOCKED, `Domain ${new URL(frame.url).host || frame.origin} is blocked.`);
+  // A sandboxed (opaque) frame has no site to approve or match against settings, so Senda does not act in it.
+  if (frame.origin === 'null')
+    throw new CommandError(ErrorCode.DENIED_BY_USER, `Ref ${ref} is in a sandboxed frame whose site Senda can't verify; ask the user to do this step.`);
+  // Only a document id pins the exact page; a frame id can hold another page by the time a script runs (Firefox has no document ids).
+  if (!frame.documentId)
+    throw new CommandError(ErrorCode.UNSUPPORTED_IN_BROWSER, `Ref ${ref} is inside a frame, and this browser can't pin a frame's page; ask the user to do this step.`);
+  const target = frameTarget(tabId, frame);
+  const stale = () => new CommandError(ErrorCode.REF_NOT_FOUND, `Ref ${ref} is in a frame that reloaded or closed; take a new snapshot.`);
+  return {
+    url: frame.url,
+    generation: frame.generation,
+    frame: { frameId: frame.frameId, documentId: frame.documentId, pageHost: new URL((await browser.tabs.get(tabId)).url || frame.url).host },
+    check: async () => {
+      const [{ result } = {}] = await browser.scripting.executeScript({ target, func: () => self.origin }).catch(() => []);
+      if (result !== frame.origin || result === 'null') throw originChanged();
+    },
+    exec: (options) =>
+      (browser.scripting.executeScript({ ...options, target } as any) as Promise<any>).catch(() => {
+        throw stale();
+      }),
+  };
+}
+export const replaced = (ref: string) =>
+  new CommandError(ErrorCode.REF_NOT_FOUND, `A newer snapshot renumbered the page while ref ${ref} waited; nothing was done. Use the refs from the latest snapshot.`);
+export const originChanged = () =>
+  new CommandError(ErrorCode.ORIGIN_CHANGED, 'The page changed to another site while waiting for approval; nothing was done. Take a new snapshot.');
+export async function assertSameTarget(tabId: number, url: string) {
+  let same = false;
+  try {
+    const now = new URL((await browser.tabs.get(tabId)).url || '').origin;
+    same = now !== 'null' && now === new URL(url).origin;
+  } catch {}
+  if (!same) throw originChanged();
+}
 export const LEAVE_HINT =
   "The page may be showing a 'Leave site?' dialog (unsaved changes). Ask the user to click Leave, or use the page's own Cancel button.";
 // Tabs whose navigation never started, likely held by a "Leave site?" dialog that blocks the page's scripts.

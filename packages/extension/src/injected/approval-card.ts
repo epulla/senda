@@ -8,6 +8,8 @@ export type PageCard = {
   source?: string;
   ref?: string;
   always?: string;
+  // Only the highlight: the card itself shows on the top page while the ref lives in this frame.
+  highlightOnly?: boolean;
 };
 export type PageCardText = { title: string; allow: string; deny: string; openPanel: string; readFrom?: string };
 
@@ -70,11 +72,11 @@ export function showApprovalCard(card: PageCard, t: PageCardText): void {
   box.append(row, button(t.openPanel, 'link', { type: 'senda:open-panel' }));
   root.append(style);
   const target = card.ref
-    ? (((globalThis as any).__sendaFindRef?.(card.ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(card.ref)}"]`) }) as FoundRef).el
+    ? (((globalThis as any).__sendaFindRef?.(card.ref) ?? { el: null }) as FoundRef).el
     : null;
   const hl = el('div', 'hl');
   if (target) root.append(hl);
-  root.append(box);
+  if (!card.highlightOnly) root.append(box);
   document.documentElement.append(host);
   if (!target) return;
   target.scrollIntoView({ block: 'center' });

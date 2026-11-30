@@ -3,13 +3,33 @@ export type FoundRef = { el: HTMLElement | null; reResolved?: true };
 // Runs via scripting.executeScript, so everything it uses must live inside the function.
 // With scopeRef, only that element's subtree is printed; null means the ref is stale.
 // Also installs globalThis.__sendaFindRef, the shared ref lookup for the other injected functions (same isolated world).
-export function snapshotPage(scopeRef?: string): string | null {
+// Refs start after offset (refs are unique across frames) and the last one is left in globalThis.__sendaLastRef.
+// A scoped read keeps the refs already issued and numbers only new elements, after offset and every ref this frame issued,
+// so an issued ref never comes to mean another element.
+// Each child frame prints as a "\u0000frame:<index in window.frames>" line; the background fills in its own snapshot.
+// generation (scoped reads): the numbering the ref was published with; if the page now has another, the ref is stale (null).
+// limit (scoped reads): the last number set aside for this read; elements past it get no ref.
+export function snapshotPage(scopeRef?: string | null, offset = 0, generation?: string, limit = Number.MAX_SAFE_INTEGER): string | null {
+  if (scopeRef != null && generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return null;
   const scope =
-    scopeRef === undefined
+    scopeRef == null
       ? document.body
-      : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(scopeRef)}"]`) }) as FoundRef).el;
+      : (((globalThis as any).__sendaFindRef?.(scopeRef) ?? { el: null }) as FoundRef).el;
   if (!scope) return null;
-  document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
+  const scoped = scopeRef != null;
+  // Which element each issued ref means lives here, in Senda's isolated world; the data-senda-ref attribute is only a label
+  // the page could copy, so lookups never trust it.
+  // generation changes with every full snapshot, which numbers refs anew; actions check it so a newer snapshot can't redirect them.
+  type Issued = { generation: string; byRef: Map<string, Element>; byEl: WeakMap<Element, string>; keys: Map<string, string>; moved: Set<string> };
+  const fresh = (): Issued => ({
+    generation: `${Date.now()}.${Math.random().toString(36).slice(2)}`,
+    byRef: new Map(),
+    byEl: new WeakMap(),
+    keys: new Map(),
+    moved: new Set(),
+  });
+  const issued: Issued = scoped ? ((globalThis as any).__sendaIssued ??= fresh()) : ((globalThis as any).__sendaIssued = fresh());
+  if (!scoped) document.querySelectorAll('[data-senda-ref]').forEach((el) => el.removeAttribute('data-senda-ref'));
   // Chromium gives content of a closed <details> a size, so it is ruled out by hand; only its first summary shows.
   const collapsed = (el: Element) => !!el.closest('details:not([open]) > :not(summary:first-of-type)');
   // visibility: hidden keeps the box (closed DaisyUI modals stay full-size), so it is checked after the cheap size test.
@@ -23,19 +43,29 @@ export function snapshotPage(scopeRef?: string): string | null {
   const wantsRef = (el: Element) =>
     el.matches('a,button,input,select,textarea,summary,[contenteditable],[onclick],table,dialog,[role=dialog],[role=alertdialog]') ||
     (el.matches('label') && !!el.querySelector('input[type=checkbox],input[type=radio]') && !visible(el.querySelector('input[type=checkbox],input[type=radio]')!)) ||
+    // A label that opens a hidden upload field is what the user sees; browser_upload accepts its ref.
+    (el.matches('label') && !!(el as HTMLLabelElement).control?.matches('input[type=file]') && !visible((el as HTMLLabelElement).control!)) ||
     controlRoles.test(el.getAttribute('role') || '') ||
     (!el.matches('label') && el.getAttribute('tabindex') !== '-1' &&
       (['aria-label', 'aria-labelledby', 'title'].some((a) => el.getAttribute(a)?.trim()) ||
         [...el.childNodes].some((c) => c.nodeType === Node.TEXT_NODE && c.textContent?.trim())));
-  let n = 0;
+  let n = scoped ? Math.max(offset, (globalThis as any).__sendaLastRef ?? 0) : offset;
   const refs = new Map<Element, number>();
   const candidates = 'a,button,input,select,textarea,summary,label,[role],[contenteditable],[onclick],[tabindex],table,ul,ol,dl,form,dialog';
   document
     .querySelectorAll(candidates)
     .forEach((el) => {
-      if (visible(el) && wantsRef(el)) {
-        const ref = ++n;
-        el.setAttribute('data-senda-ref', String(ref));
+      // Upload fields are often hidden behind a button; they still get a ref for browser_upload.
+      if ((visible(el) && wantsRef(el)) || el.matches('input[type=file]')) {
+        const had = issued.byEl.get(el);
+        const keep = !!had && issued.byRef.get(had) === el;
+        if (!keep && n >= limit) return;
+        const ref = keep ? Number(had) : ++n;
+        if (String(ref) !== had) {
+          el.setAttribute('data-senda-ref', String(ref));
+          issued.byRef.set(String(ref), el);
+          issued.byEl.set(el, String(ref));
+        }
         refs.set(el, ref);
       }
     });
@@ -109,21 +139,26 @@ export function snapshotPage(scopeRef?: string): string | null {
   // A ref lost to a re-render (React swapping nodes) resolves to the one unreferenced visible element with the same tag, role and name
   // as at snapshot time.
   const keyOf = (el: Element) => `${el.localName}|${roleOf(el)}|${nameOf(el)}`;
-  const keys = new Map([...refs].map(([el, ref]) => [String(ref), keyOf(el)]));
-  const moved = new Set<string>();
+  for (const [el, ref] of refs) if (!issued.keys.has(String(ref))) issued.keys.set(String(ref), keyOf(el));
+  const { byRef, byEl, keys, moved } = issued;
   (globalThis as any).__sendaFindRef = (ref: string): FoundRef => {
-    const el = document.querySelector<HTMLElement>(`[data-senda-ref="${CSS.escape(ref)}"]`);
-    if (el) return moved.has(ref) ? { el, reResolved: true } : { el };
+    const el = byRef.get(ref) as HTMLElement | undefined;
+    if (el?.isConnected) return moved.has(ref) ? { el, reResolved: true } : { el };
     const key = keys.get(ref);
+    const free = (c: Element) => {
+      const own = byEl.get(c);
+      return !own || !byRef.get(own)?.isConnected || byRef.get(own) !== c;
+    };
     const matches = key
-      ? [...document.querySelectorAll<HTMLElement>(candidates)].filter(
-          (c) => !c.hasAttribute('data-senda-ref') && visible(c) && wantsRef(c) && keyOf(c) === key,
-        )
+      ? [...document.querySelectorAll<HTMLElement>(candidates)].filter((c) => free(c) && visible(c) && wantsRef(c) && keyOf(c) === key)
       : [];
     if (matches.length !== 1) return { el: null };
-    matches[0]!.setAttribute('data-senda-ref', ref);
+    const match = matches[0]!;
+    match.setAttribute('data-senda-ref', ref);
+    byRef.set(ref, match);
+    byEl.set(match, ref);
     moved.add(ref);
-    return { el: matches[0]!, reResolved: true };
+    return { el: match, reResolved: true };
   };
   const control = (el: Element) => {
     const ref = refs.get(el);
@@ -150,6 +185,8 @@ export function snapshotPage(scopeRef?: string): string | null {
       }
       const more = names.length - shown ? `${shown ? ', ' : ''}+${names.length - shown} more` : '';
       value = ` (options: ${list}${more})${selected ? ` selected=${JSON.stringify(selected)}` : ''}`;
+    } else if (el instanceof HTMLInputElement && el.type === 'file') {
+      value = visible(el) ? ' (file)' : ' (file, hidden)';
     } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       const hidden =
         el instanceof HTMLInputElement && (el.type === 'password' || /cc-number|cc-csc|cc-exp/i.test(el.autocomplete));
@@ -208,18 +245,11 @@ export function snapshotPage(scopeRef?: string): string | null {
     }
   };
   const frame = (el: Element, label: () => string, inline: boolean) => {
-    let body: HTMLElement | null | undefined;
-    try {
-      body = (el as HTMLIFrameElement).contentDocument?.body;
-    } catch {}
-    if (!body) return;
-    if (inline) return walk(body, label, true);
+    const index = [...Array(frames.length).keys()].find((i) => frames[i] === (el as HTMLIFrameElement).contentWindow);
+    // Frames inside inline text (e.g. a table cell) go after the page text instead.
+    if (inline || index === undefined) return;
     flush(label);
-    lines.push(`frame "${esc(el.getAttribute('title') || el.getAttribute('src') || '')}":`);
-    const at = lines.length;
-    walk(body, () => 'text', false);
-    flush(() => 'text');
-    for (let i = at; i < lines.length; i++) lines[i] = `  ${lines[i]}`;
+    lines.push(`\u0000frame:${index}`);
   };
   function visit(el: Element, label: () => string, inline: boolean) {
     const tag = el.localName;
@@ -280,6 +310,8 @@ export function snapshotPage(scopeRef?: string): string | null {
   if (scope === document.body) walk(scope, () => 'text', false);
   else visit(scope, () => 'text', false);
   flush(() => 'text');
+  for (const el of refs.keys()) if (el.matches('input[type=file]') && !visible(el) && scope.contains(el)) lines.push(control(el));
+  (globalThis as any).__sendaLastRef = n;
   const out = lines.join('\n');
   return out.length > 50000 ? `${out.slice(0, 50000)}\n[truncated: snapshot over 50000 characters]` : out;
 }
@@ -315,4 +347,18 @@ export function settleDom(): Promise<boolean> {
     }
     observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
   });
+}
+// Where this frame sits under the top page (its index in window.frames at each level), the last ref its snapshot stamped
+// and the ref generation it belongs to.
+export function frameInfo() {
+  const path: number[] = [];
+  for (let w: Window = window; w !== w.parent; w = w.parent) {
+    const siblings = w.parent.frames;
+    path.unshift([...Array(siblings.length).keys()].find((i) => siblings[i] === w) ?? -1);
+  }
+  // about:blank, srcdoc and blob: frames run as another site than their URL shows: report the site they really run as.
+  const here = new URL(location.href);
+  const url = self.origin !== 'null' && (here.origin !== self.origin || !here.host) ? `${self.origin}/` : location.href;
+  const generation: string = (globalThis as any).__sendaIssued?.generation ?? '';
+  return { path, origin: self.origin, url, lastRef: ((globalThis as any).__sendaLastRef as number | undefined) ?? 0, generation };
 }

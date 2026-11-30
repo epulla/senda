@@ -5,10 +5,12 @@ import click from './commands/click';
 import pressKey from './commands/press-key';
 import typeCommand from './commands/type';
 import select from './commands/select';
+import upload from './commands/upload';
 import scroll from './commands/scroll';
 import tabs from './commands/tabs';
 import { back, forward } from './commands/history';
 import screenshot from './commands/screenshot';
+import { fileStore } from './state';
 import { installRecipe, list, removeAdapter, saveDraft, saveTestResult, setStatus, submitDraft } from './adapters/store';
 import { runAdapter } from './adapters/run';
 import { CommandError } from './commands/shared';
@@ -21,9 +23,11 @@ const commands: Record<string, (p: any) => Promise<unknown>> = {
   press_key: pressKey,
   type: typeCommand,
   select,
+  upload,
   scroll,
   tabs,
   screenshot,
+  files: async () => (await fileStore.list()).map(({ id, name, type, size }) => ({ id, name, type, size })),
   back,
   forward,
   'adapter.list': list,

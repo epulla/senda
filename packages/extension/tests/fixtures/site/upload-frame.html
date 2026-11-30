@@ -1,0 +1,3 @@
+<!doctype html><meta charset="utf-8"><title>Upload frame</title>
+<input type="file" aria-label="Frame file" onchange="out.textContent = [...this.files].map((f) => `${f.name}:${f.size}`).join(',')">
+<p id="out"></p>

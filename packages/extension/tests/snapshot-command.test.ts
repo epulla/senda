@@ -11,6 +11,8 @@ const page = (steps: Record<string, Array<() => Promise<unknown>>>, status = 'co
   vi.spyOn(fakeBrowser.tabs, 'get').mockResolvedValue({ id: 5, url: 'https://example.com/', status } as any);
   vi.spyOn(fakeBrowser.scripting, 'executeScript').mockImplementation((async ({ func }: any) => {
     calls.push(func.name);
+    // The frame probe after a read: one top page, no frames.
+    if (func.name === 'frameInfo') return [{ frameId: 0, result: { path: [], origin: 'https://example.com', url: 'https://example.com/', lastRef: 0, generation: 'g' } }];
     const step = steps[func.name]!;
     return [{ result: await (step.length > 1 ? step.shift()! : step[0]!)() }];
   }) as any);
@@ -57,14 +59,14 @@ it('settles the new page again when the frame goes away while reading', async ()
   const calls = page({ settleDom: [async () => false], snapshotPage: [gone, async () => 'text: Dashboard'] });
   const snapshot = await load();
   expect(await snapshot({ tabId: 5 })).toMatchObject({ snapshot: expect.stringContaining('Dashboard') });
-  expect(calls).toEqual(['settleDom', 'snapshotPage', 'settleDom', 'snapshotPage']);
+  expect(calls).toEqual(['settleDom', 'snapshotPage', 'settleDom', 'snapshotPage', 'frameInfo']);
 });
 
 it('keeps following loads that happen while settling the new page', async () => {
   const calls = page({ settleDom: [gone, gone, async () => true], snapshotPage: [async () => 'text: Dashboard'] });
   const snapshot = await load();
   expect(await snapshot({ tabId: 5 })).toMatchObject({ snapshot: expect.stringContaining('Dashboard'), note: expect.stringContaining('still busy') });
-  expect(calls).toEqual(['settleDom', 'settleDom', 'settleDom', 'snapshotPage']);
+  expect(calls).toEqual(['settleDom', 'settleDom', 'settleDom', 'snapshotPage', 'frameInfo']);
 });
 
 it('returns within 8 s with a loading note when the new page never finishes loading', async () => {

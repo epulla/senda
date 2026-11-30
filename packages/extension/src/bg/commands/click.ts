@@ -1,6 +1,6 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
-import { refNotFound, target } from './shared';
+import { originChanged, refNotFound, replaced, resolveRef, target } from './shared';
 import { bounded } from '../dialogs';
 import { needsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
@@ -8,14 +8,13 @@ import { settingsItem, visitedHostsItem } from '../state';
 import { bgText } from '../text';
 export default async function click(p: { ref: string; tabId?: number }) {
   const tabId = await target(p.tabId);
-  const tab = await browser.tabs.get(tabId);
-  const url = tab.url || '';
+  const frame = await resolveRef(tabId, p.ref);
+  const url = frame.url;
   const host = new URL(url).host;
   // Every page script here is bounded: a native dialog the guard missed (the page kept the browser's own) would block it.
-  const [{ result: label = '' } = {}] = await bounded(browser.scripting.executeScript({
-    target: { tabId },
+  const [{ result: label = '' } = {}] = await bounded(frame.exec({
     func: (ref: string) => {
-      const { el: e } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: document.querySelector(`[data-senda-ref="${CSS.escape(ref)}"]`) }) as FoundRef;
+      const { el: e } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
       return [e?.textContent, e?.getAttribute('aria-label'), (e as HTMLInputElement)?.value, e?.getAttribute('title')]
         .filter(Boolean)
         .join(' ');
@@ -35,20 +34,25 @@ export default async function click(p: { ref: string; tabId?: number }) {
     askBefore: settings.askBefore,
     tainted: !!taint,
   }, text.approval);
-  if (reason)
+  if (reason) {
     await requestApproval({
       kind: 'generic',
-      summary: text.approval.clickSummary(label || text.approval.element, host),
+      summary: text.approval.clickSummary(label || text.approval.element, frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host),
       host,
       url,
       tabId,
       ref: p.ref,
+      frame: frame.frame,
       details: [[text.approval.reasonLabel, reason]],
       source: taint || undefined,
       allowAlways: true,
     });
-  await bounded(browser.scripting.executeScript({ target: { tabId }, files: ['/runner.js'] }));
-  const [{ result } = {}] = await bounded(browser.scripting.executeScript({ target: { tabId }, func: clickRef, args: [p.ref] }), true);
+    await frame.check();
+  }
+  await bounded(frame.exec({ files: ['/runner.js'] }));
+  const [{ result } = {}] = await bounded(frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : '', frame.generation] }), true);
+  if (result === 'ORIGIN_CHANGED') throw originChanged();
+  if (result === 'STALE') throw replaced(p.ref);
   if (!result) throw refNotFound(p.ref);
   return { tabId, ...result };
 }

@@ -19,7 +19,7 @@ test('snapshot lists table rows, plain div text once and same-origin iframes', a
   expect(text.match(/Card Alpha/g)).toHaveLength(1);
   expect(text).toContain('div: Card Alpha');
   expect(text).toContain('div: owner: Ana');
-  expect(text).toContain('frame "details":\n  table:\n  row: Campo | Valor\n  row: Carrera | Frame Ingeniería');
+  expect(text).toContain(`[iframe ${new URL(fixtureUrl).origin}]\n  [16] table:\n  row: Campo | Valor\n  row: Carrera | Frame Ingeniería`);
 });
 
 test('snapshot prints input values without doubled quotes', async ({ mcp, fixtureUrl }) => {

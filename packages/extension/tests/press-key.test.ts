@@ -173,7 +173,21 @@ describe('press key', () => {
     expect(pressKeyAction('ArrowUp')).toContain('input "Query"');
     document.querySelector<HTMLButtonElement>('button')!.focus();
     expect(pressKeyRef('Tab', 'token')).toBe('FOCUS_MOVED');
-    expect(document.querySelector('[data-senda-key-target]')).toBeNull();
+    expect((globalThis as any).__sendaKeyTargets.token).toBeUndefined();
+  });
+
+  it('keeps the key target out of the page: a forged marker or a replaced field never gets the key', () => {
+    document.body.innerHTML = '<input data-senda-ref="1" aria-label="Name"><button data-senda-key-target="k">Pay</button>';
+    const pay = document.querySelector('button')!;
+    let paid = false;
+    pay.addEventListener('keydown', () => (paid = true));
+    expect(probeKeyTarget('k', '1').focusFailed).toBe(false);
+    const input = document.querySelector('input')!;
+    input.replaceWith(input.cloneNode());
+    pay.focus();
+    expect(pressKeyRef('Enter', 'k')).toBe('FOCUS_MOVED');
+    expect(paid).toBe(false);
+    expect((globalThis as any).__sendaKeyTargets.k).toBeUndefined();
   });
 
   it('uses associated checkbox label for sensitive-click approval', () => {
