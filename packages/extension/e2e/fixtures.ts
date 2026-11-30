@@ -18,19 +18,26 @@ const freePort = () => new Promise<number>((resolve, reject) => {
     server.close(() => resolve(port));
   });
 });
-const ready = (child: ChildProcess) => new Promise<void>((resolve, reject) => {
+// Resolves with the port once the fixture server listens (not after a fixed delay, which a busy machine can outlast).
+const listening = (child: ChildProcess) => new Promise<number>((resolve, reject) => {
+  const timer = setTimeout(() => reject(Error('fixture server did not start in 15 s')), 15_000);
   child.once('error', reject);
   child.once('exit', (code) => reject(Error(`process exited: ${code}`)));
-  setTimeout(resolve, 500);
+  child.stdout!.on('data', (chunk: Buffer) => {
+    const port = /listening (\d+)/.exec(String(chunk))?.[1];
+    if (port) {
+      clearTimeout(timer);
+      resolve(Number(port));
+    }
+  });
 });
 
 export const test = base.extend<{ context: BrowserContext; extensionId: string; fixtureUrl: string; server: { client: Client; port: number; token: string }; mcp: Client; openSidepanel: () => Promise<Page> }>({
   context: async ({}, use) => {
-    fixturePort = await freePort();
-    const fixture = spawn('node', ['tests/fixtures/server.mjs'], { cwd: path.join(root, 'packages/extension'), env: { ...process.env, FIXTURE_PORT: String(fixturePort) } });
+    const fixture = spawn('node', ['tests/fixtures/server.mjs'], { cwd: path.join(root, 'packages/extension'), env: { ...process.env, FIXTURE_PORT: '0' } });
     let context: BrowserContext | undefined;
     try {
-      await ready(fixture);
+      fixturePort = await listening(fixture);
       // Real Chrome keeps left pages in the back/forward cache; Playwright turns that off by default.
       context = await chromium.launchPersistentContext('', { channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'], args: [`--disable-extensions-except=${path.join(root, 'packages/extension/.output/chrome-mv3')}`, `--load-extension=${path.join(root, 'packages/extension/.output/chrome-mv3')}`] });
       await use(context);
