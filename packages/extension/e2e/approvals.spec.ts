@@ -32,6 +32,20 @@ test('click on a sensitive button shows a card on the page, highlights it and wa
   await expect(card).toHaveCount(0);
 });
 
+test('does not click after the approved page changes origin', async ({ context, mcp, fixtureUrl, openSidepanel }) => {
+  const ref = await sendRef(mcp, `${fixtureUrl}/site/mail.html`);
+  const tab = context.pages().find((page) => page.url().endsWith('/site/mail.html'))!;
+  const click = mcp.callTool({ name: 'browser_click', arguments: { ref } });
+  await expect(tab.locator('senda-approval').getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
+  await tab.goto(fixtureUrl.replace('127.0.0.1', 'localhost') + '/site/mail.html');
+  const panel = await openSidepanel();
+  await panel.getByRole('button', { name: 'Allow', exact: true }).click();
+  const result = await click;
+  expect(result.isError).toBe(true);
+  expect(text(result)).toContain('ORIGIN_CHANGED');
+  await expect(tab.locator('#status')).toHaveText('');
+});
+
 test('a page script cannot approve the card', async ({ context, mcp, fixtureUrl }) => {
   const ref = await sendRef(mcp, `${fixtureUrl}/site/mail.html`);
   const tab = context.pages().find((page) => page.url().endsWith('/site/mail.html'))!;
