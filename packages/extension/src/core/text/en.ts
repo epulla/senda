@@ -35,8 +35,8 @@ export const en = {
   },
   update: {
     server: 'Senda update available: download the new server, then restart your AI app.',
-    download: 'Download',
-    claude: 'Claude Desktop: download and install senda.mcpb again.',
+    download: 'Download (Patio, Claude Code, Cursor…)',
+    claude: 'Claude Desktop: reinstall senda.mcpb',
     extension: 'Chrome will update Senda soon.',
     auto: 'Update the Senda server automatically',
     autoHint: 'Checks GitHub once a day and installs signed updates the next time your AI app starts. Not for Claude Desktop.',

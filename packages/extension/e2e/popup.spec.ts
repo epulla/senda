@@ -12,7 +12,7 @@ test('popup and side panel show which side is out of date', async ({ context, ex
   // As if an older Senda app answered.
   await popup.evaluate(() => (globalThis as any).chrome.storage.session.set({ serverVersion: '0.1.0' }));
   await expect(popup.getByText('Senda update available: download the new server, then restart your AI app.')).toBeVisible();
-  await expect(popup.getByRole('link', { name: 'Download' })).toHaveAttribute('href', 'https://github.com/epulla/senda/releases/latest');
+  await expect(popup.getByRole('link', { name: 'Download (Patio, Claude Code, Cursor…)' })).toHaveAttribute('href', 'https://github.com/epulla/senda/releases/latest');
   const panel = await context.newPage();
   await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
   await expect(panel.getByText('Senda update available')).toBeVisible();

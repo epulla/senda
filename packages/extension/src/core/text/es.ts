@@ -37,8 +37,8 @@ export const es: Text = {
   },
   update: {
     server: 'Hay una actualización de Senda: descarga el nuevo servidor y luego reinicia tu app de IA.',
-    download: 'Descargar',
-    claude: 'Claude Desktop: descarga e instala senda.mcpb otra vez.',
+    download: 'Descargar (Patio, Claude Code, Cursor…)',
+    claude: 'Claude Desktop: reinstala senda.mcpb',
     extension: 'Chrome actualizará Senda pronto.',
     auto: 'Actualizar el servidor de Senda automáticamente',
     autoHint: 'Revisa GitHub una vez al día e instala actualizaciones firmadas la próxima vez que abras tu app de IA. No aplica a Claude Desktop.',

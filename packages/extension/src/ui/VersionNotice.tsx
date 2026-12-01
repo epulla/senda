@@ -19,7 +19,7 @@ export function VersionNotice() {
           <a href="https://github.com/epulla/senda/releases/latest" target="_blank" rel="noreferrer" className="font-semibold">
             {t.download}
           </a>
-          <span className="block text-muted">{t.claude}</span>
+          <span className="text-muted"> · {t.claude}</span>
         </>
       )}
     </p>
