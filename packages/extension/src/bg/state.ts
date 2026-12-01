@@ -30,6 +30,8 @@ export const settingsItem = storage.defineItem<{
   theme?: 'system' | 'light' | 'dark';
   language?: Language;
   setupTab?: 'settings' | 'setup';
+  // Unset means on.
+  autoUpdate?: boolean;
 }>('local:settings', { fallback: { askBefore: 'destructive', allowedDomains: [], blockedDomains: [], alwaysSites: [] } });
 export const activityItem = storage.defineItem<
   Array<{

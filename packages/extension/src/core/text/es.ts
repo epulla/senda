@@ -34,7 +34,14 @@ export const es: Text = {
     pasteCode: 'Pegar el código',
     setup: 'Configuración',
     serverVersion: (version: string) => `App de Senda v${version}`,
-    serverOutdated: 'Tu app de Senda está desactualizada. Reinicia tu app de IA.',
+  },
+  update: {
+    server: 'Hay una actualización de Senda: descarga el nuevo servidor y luego reinicia tu app de IA.',
+    download: 'Descargar',
+    claude: 'Claude Desktop: descarga e instala senda.mcpb otra vez.',
+    extension: 'Chrome actualizará Senda pronto.',
+    auto: 'Actualizar el servidor de Senda automáticamente',
+    autoHint: 'Revisa GitHub una vez al día e instala actualizaciones firmadas la próxima vez que abras tu app de IA. No aplica a Claude Desktop.',
   },
   browserName: {
     label: 'Nombre de este navegador',

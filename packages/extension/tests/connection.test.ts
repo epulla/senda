@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { stubBrowserWithoutTabGroups } from './no-tab-groups';
 import { CLOSE_INVALID_TOKEN, PROTOCOL_VERSION } from '@senda/protocol';
-import { tokenItem, statusItem, adaptersItem, panicItem, browserNameItem, otherBrowsersItem, serverVersionItem } from '../src/bg/state';
+import { tokenItem, statusItem, adaptersItem, panicItem, browserNameItem, otherBrowsersItem, serverVersionItem, settingsItem } from '../src/bg/state';
 
 class FakeSocket {
   static instances: FakeSocket[] = [];
@@ -164,6 +164,17 @@ describe('connection', () => {
     await vi.waitFor(() => expect(FakeSocket.instances).toHaveLength(3));
     latestSocket().open();
     await vi.waitFor(() => expect(JSON.parse(latestSocket().sent[0]!).data.name).toBe('Personal'));
+  });
+  it('sends the auto-update setting in the hello and when it changes', async () => {
+    const { startConnection } = await import('../src/bg/connection');
+    startConnection();
+    await vi.waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    const ws = latestSocket();
+    ws.open();
+    await vi.waitFor(() => expect(ws.sent).toHaveLength(1));
+    expect(JSON.parse(ws.sent[0]!).data.autoUpdate).toBe(true);
+    await settingsItem.setValue({ ...(await settingsItem.getValue()), autoUpdate: false });
+    await vi.waitFor(() => expect(ws.sent.map((s) => JSON.parse(s))).toContainEqual({ event: 'settings', data: { autoUpdate: false } }));
   });
   it('keeps the other browsers\' names and the server version until the link closes', async () => {
     const { startConnection } = await import('../src/bg/connection');

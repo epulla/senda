@@ -34,7 +34,7 @@ export type Response = {
   browser?: { id: string; name: string; connected: number };
 };
 export type Event = {
-  event: 'hello' | 'peer_hello' | 'tab_closed' | 'approval_pending' | 'adapters_changed' | 'ping';
+  event: 'hello' | 'peer_hello' | 'tab_closed' | 'approval_pending' | 'adapters_changed' | 'ping' | 'settings';
   data?: unknown;
 };
 export const Hello = z.object({
@@ -48,7 +48,10 @@ export const Hello = z.object({
   // Optional so older extensions still connect.
   instanceId: z.string().optional(),
   name: z.string().optional(),
+  autoUpdate: z.boolean().optional(),
 });
+// Sent by the extension when its settings change.
+export const SettingsEvent = z.object({ autoUpdate: z.boolean() });
 // version/build are optional so servers older than 0.2.0 still join as peers.
 export const PeerHello = z.object({ token: z.string(), version: z.string().optional(), build: z.number().optional() });
 // Compares x.y.z versions; anything after the numbers is ignored.

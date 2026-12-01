@@ -97,6 +97,7 @@ async function connect() {
           browser: import.meta.env.BROWSER,
           capabilities: detectCapabilities(browser),
           adapters: await summaries(),
+          autoUpdate: (await settingsItem.getValue()).autoUpdate !== false,
         },
       }),
     );
@@ -203,7 +204,12 @@ export function startConnection() {
   });
   approvalsItem.watch(() => void statusItem.getValue().then(badge));
   draftsItem.watch(() => void statusItem.getValue().then(badge));
-  settingsItem.watch(() => void statusItem.getValue().then(badge));
+  settingsItem.watch((value, old) => {
+    void statusItem.getValue().then(badge);
+    const autoUpdate = value.autoUpdate !== false;
+    if (autoUpdate !== (old?.autoUpdate !== false) && socket?.readyState === WebSocket.OPEN)
+      socket.send(JSON.stringify({ event: 'settings', data: { autoUpdate } }));
+  });
   adaptersItem.watch(async () => {
     if (socket?.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify({ event: 'adapters_changed', data: await summaries() }));

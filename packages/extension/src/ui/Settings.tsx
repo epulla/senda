@@ -187,6 +187,18 @@ export function Settings() {
           onChange={(alwaysSites) => void setSettings({ ...settings, alwaysSites })}
         />
       )}
+      <label className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          checked={settings.autoUpdate !== false}
+          onChange={(e) => void setSettings({ ...settings, autoUpdate: e.target.checked })}
+          className="mt-0.5"
+        />
+        <span>
+          {text.update.auto}
+          <span className="block text-xs text-muted">{text.update.autoHint}</span>
+        </span>
+      </label>
       <details>
         <summary className="text-muted">{o.advanced}</summary>
         <label className="mt-2 block">

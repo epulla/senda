@@ -1,4 +1,3 @@
-import { compareVersions } from '@senda/protocol';
 import { approvalsItem, draftsItem, panicItem, serverVersionItem, settingsItem, statusItem } from '@/src/bg/state';
 import { requestPanic } from '@/src/bg/approvals';
 import { openSidePanel } from '@/src/ui/openSidePanel';
@@ -8,6 +7,7 @@ import { LanguageToggle } from '@/src/ui/LanguageToggle';
 import { ThemeToggle } from '@/src/ui/ThemeToggle';
 import { useItem } from '@/src/ui/useItem';
 import { NameTaken, useBrowserName } from '@/src/ui/BrowserNameField';
+import { VersionNotice } from '@/src/ui/VersionNotice';
 import { useRef, useState } from 'react';
 
 async function openAdapters() {
@@ -87,7 +87,6 @@ export default function App() {
   const [settings, setSettings] = useItem(settingsItem);
   const { name, taken } = useBrowserName();
   const [serverVersion] = useItem(serverVersionItem);
-  const outdated = serverVersion !== '' && compareVersions(serverVersion, browser.runtime.getManifest().version) < 0;
   const pending =
     Object.values(drafts).filter((draft) => draft.pending).length +
     Object.values(approvals).filter((item) => !item.answer).length;
@@ -105,11 +104,8 @@ export default function App() {
         {status === 'connected' ? <ConnectedAs /> : t.status[status]}
       </p>
       {status === 'connected' && taken && <NameTaken name={name} />}
-      {status === 'connected' && serverVersion && (
-        <p className={outdated ? 'text-error-text' : 'text-xs text-muted'}>
-          {outdated ? `${t.popup.serverOutdated} (${t.popup.serverVersion(serverVersion)})` : t.popup.serverVersion(serverVersion)}
-        </p>
-      )}
+      {status === 'connected' && serverVersion && <p className="text-xs text-muted">{t.popup.serverVersion(serverVersion)}</p>}
+      <VersionNotice />
       {panic > 0 && <p className="font-medium text-error-text">{t.popup.stopped}</p>}
       {settings.askBefore === 'never' && (
         <p role="alert" className="card card-danger flex items-center justify-between gap-2 !p-2 text-xs font-semibold text-error-text">

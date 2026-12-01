@@ -12,6 +12,7 @@ import { LanguageToggle } from '@/src/ui/LanguageToggle';
 import { ThemeToggle } from '@/src/ui/ThemeToggle';
 import { useItem } from '@/src/ui/useItem';
 import { Info, Settings } from '@/src/ui/Settings';
+import { VersionNotice } from '@/src/ui/VersionNotice';
 import { fileSize } from '@/src/core/files';
 
 const errorText = (e: unknown) => {
@@ -265,6 +266,8 @@ export default function App() {
           )}
         </div>
       </div>
+
+      <VersionNotice />
 
       {panic > 0 && (
         <section className="card card-danger space-y-2">
