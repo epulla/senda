@@ -55,12 +55,6 @@ export async function selfUpdate(opts: UpdateOptions): Promise<void> {
       : undefined;
     if (typeof lastCheck === 'number' && now - lastCheck < 24 * 60 * 60 * 1000) return;
     await mkdir(stateDir, { recursive: true, mode: 0o700 });
-    try {
-      state = JSON.parse(await readFile(statePath, 'utf8'));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    if (state.autoUpdate === false) return;
     const stateTemp = join(stateDir, `.update-${process.pid}-${randomUUID()}.tmp`);
     try {
       const checks = state.lastCheck && typeof state.lastCheck === 'object' ? state.lastCheck as Record<string, unknown> : {};
@@ -91,9 +85,6 @@ export async function selfUpdate(opts: UpdateOptions): Promise<void> {
     const bytes = Buffer.from(await fileResponse.arrayBuffer());
     if (verifyRelease(bytes, await sigResponse.json(), opts.publicKey) !== version)
       throw new Error('release signature invalid');
-    const existing = (await readFile(filePath, 'utf8')).match(/SERVER_VERSION\s*=\s*['"](\d+\.\d+\.\d+)['"]/)?.[1] ?? opts.currentVersion;
-    const currentBaseline = compareVersions(existing, opts.currentVersion) > 0 ? existing : opts.currentVersion;
-    if (compareVersions(version, currentBaseline) <= 0) return;
     const original = await stat(filePath);
     tempDir = await mkdtemp(join(dirname(filePath), '.senda-update-'));
     const staged = join(tempDir, 'senda-mcp.mjs');
