@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -121,7 +121,14 @@ export function createRelay(
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      await writeFile(path, JSON.stringify({ ...state, autoUpdate }), { mode: 0o600 });
+      const temp = join(dir, `.update-${process.pid}-${randomUUID()}.tmp`);
+      try {
+        await writeFile(temp, JSON.stringify({ ...state, autoUpdate }), { mode: 0o600, flag: 'wx' });
+        await chmod(temp, 0o600);
+        await rename(temp, path);
+      } finally {
+        await rm(temp, { force: true });
+      }
     } catch (error) {
       process.stderr.write(`Senda update setting not saved: ${error instanceof Error ? error.message : String(error)}\n`);
     }
@@ -217,7 +224,7 @@ export function createRelay(
           if (isNewerServer({ version: msg.data.version ?? '0.0.0', build: msg.data.build ?? 0 }, self)) stepDown(ws);
           return;
         }
-        if (typeof msg.data.autoUpdate === 'boolean') void persistAutoUpdate(msg.data.autoUpdate);
+        if (msg.data.autoUpdate === false) void persistAutoUpdate(false);
         const id = msg.data.instanceId ?? randomUUID();
         const old = clients.get(id);
         if (old && old.ws !== ws) old.ws.close();

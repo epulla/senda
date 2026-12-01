@@ -76,7 +76,7 @@ describe('selfUpdate', () => {
         { fetch: createFetch({ ...valid, version: '1.2.4' }) },
         { fetch: async () => { throw new Error('offline'); } },
         { state: { autoUpdate: false } },
-        { state: { lastCheck: Date.now() - 1000 } },
+        { state: { lastCheck: { [file]: Date.now() - 1000 } } },
       ]) expect(await run(file, scenario)).toBe('old release');
       const prior = process.env.SENDA_NO_UPDATE;
       process.env.SENDA_NO_UPDATE = '1';
@@ -103,6 +103,44 @@ describe('selfUpdate', () => {
       expect(await readFile(readonly, 'utf8')).toBe('old release');
       await chmod(readonlyDir, 0o755);
     } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not replace a file whose on-disk version is newer than the signed release', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'senda-disk-version-'));
+    try {
+      const file = join(dir, 'senda-mcp.mjs');
+      await writeFile(file, "const SERVER_VERSION = '1.2.4';");
+      const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+      const bytes = Buffer.from('older release');
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const sig = { version: '1.2.3', sha256, signature: sign(null, Buffer.from(`1.2.3:${sha256}`), privateKey).toString('base64') };
+      await selfUpdate({
+        filePath: file,
+        currentVersion: '1.0.0',
+        stateDir: join(dir, 'state'),
+        publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+        fetch: async (input) => String(input).endsWith('/latest')
+          ? { ok: true, url: 'https://fake/tag/v1.2.3' } as Response
+          : String(input).endsWith('.sig.json') ? Response.json(sig) : new Response(bytes),
+      });
+      expect(await readFile(file, 'utf8')).toBe("const SERVER_VERSION = '1.2.4';");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not replace a read-only target in a writable directory', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'senda-readonly-file-'));
+    try {
+      const file = join(dir, 'senda-mcp.mjs');
+      await writeFile(file, 'old release');
+      await chmod(file, 0o444);
+      await selfUpdate({ filePath: file, currentVersion: '1.0.0', stateDir: join(dir, 'state') });
+      expect(await readFile(file, 'utf8')).toBe('old release');
+    } finally {
+      await chmod(join(dir, 'senda-mcp.mjs'), 0o644).catch(() => {});
       await rm(dir, { recursive: true, force: true });
     }
   });
