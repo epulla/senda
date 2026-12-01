@@ -15,6 +15,7 @@ import {
   methods,
   AdaptersChanged,
   PeerHello,
+  SettingsEvent,
   isNewerServer,
   type ServerStamp,
   PROTOCOL_VERSION,
@@ -22,6 +23,7 @@ import {
   type Response,
 } from '@senda/protocol';
 import { adapterJsonSchema, STEP_KINDS, ENGINE_VERSION, type AdapterSummary } from '@senda/adapter-schema';
+import { selfUpdate } from './update.js';
 
 export const SERVER_VERSION = '0.3.0';
 // Set by the esbuild build (seconds since 1970) so a rebuild of the same version still counts as newer.
@@ -108,6 +110,22 @@ export function createRelay(
   self: ServerStamp = SELF,
 ) {
   const clients = new Map<string, { ws: WebSocket; name: string; adapters: AdapterSummary[] }>();
+  const persistAutoUpdate = async (autoUpdate: boolean) => {
+    const dir = join(homedir(), '.senda');
+    const path = join(dir, 'update.json');
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      let state: Record<string, unknown> = {};
+      try {
+        state = JSON.parse(await readFile(path, 'utf8'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      await writeFile(path, JSON.stringify({ ...state, autoUpdate }), { mode: 0o600 });
+    } catch (error) {
+      process.stderr.write(`Senda update setting not saved: ${error instanceof Error ? error.message : String(error)}\n`);
+    }
+  };
   const peers = new Set<WebSocket>();
   const adapterListeners = new Set<(adapters: AdapterSummary[]) => void>();
   let followerAdapters: AdapterSummary[] = [];
@@ -199,6 +217,7 @@ export function createRelay(
           if (isNewerServer({ version: msg.data.version ?? '0.0.0', build: msg.data.build ?? 0 }, self)) stepDown(ws);
           return;
         }
+        if (typeof msg.data.autoUpdate === 'boolean') void persistAutoUpdate(msg.data.autoUpdate);
         const id = msg.data.instanceId ?? randomUUID();
         const old = clients.get(id);
         if (old && old.ws !== ws) old.ws.close();
@@ -230,6 +249,10 @@ export function createRelay(
             notifyAdapters();
             break;
           }
+        return;
+      }
+      if (msg?.event === 'settings' && SettingsEvent.safeParse(msg.data).success) {
+        void persistAutoUpdate(msg.data.autoUpdate);
         return;
       }
       resolvePending(msg);
@@ -416,6 +439,9 @@ async function main() {
     console.log(token);
     return;
   }
+  void selfUpdate({ filePath: process.argv[1], currentVersion: SERVER_VERSION });
+  const updateTimer = setInterval(() => void selfUpdate({ filePath: process.argv[1], currentVersion: SERVER_VERSION }), 60 * 60 * 1000);
+  updateTimer.unref();
   const server = createRelay(token);
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const { StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js');

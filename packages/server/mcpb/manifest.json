@@ -14,7 +14,7 @@
   "server": {
     "type": "node",
     "entry_point": "server/senda-mcp.mjs",
-    "mcp_config": { "command": "node", "args": ["${__dirname}/server/senda-mcp.mjs"] }
+    "mcp_config": { "command": "node", "args": ["${__dirname}/server/senda-mcp.mjs"], "env": { "SENDA_NO_UPDATE": "1" } }
   },
   "tools": [
     { "name": "senda_pairing_code", "description": "Show the code to connect Senda to this browser." },
