@@ -107,7 +107,11 @@ The server listens on `127.0.0.1:18765` (set `SENDA_PORT` to change it) and keep
 
 ### Troubleshooting
 
-- **Fixes from an update don't show up.** Each AI app starts its own Senda server, and the first one serves your browsers. From 0.2.0 on, a newer server takes over from an older one by itself within a few seconds. Servers older than 0.2.0 can't hand over: after upgrading from 0.1.x, restart your AI apps once. The Senda popup shows the version of the Senda app it is connected to (0.2.0 and later) and warns when that app is older than the extension; if it does, restart your AI app.
+- **Fixes from an update don't show up.** Each AI app starts its own Senda server, and the first one serves your browsers. From 0.2.0 on, a newer server takes over from an older one by itself within a few seconds. Servers older than 0.2.0 can't hand over: after upgrading from 0.1.x, restart your AI apps once. The Senda popup and side panel show when the Senda app is older than the extension, with a link to download the new one (Claude Desktop: install `senda.mcpb` again), or when the extension is older (Chrome updates it by itself).
+
+### Updates
+
+`senda-mcp.mjs` keeps itself up to date (0.3.0 and older need one manual download first): at most once a day it checks [GitHub releases](https://github.com/epulla/senda/releases), downloads a newer version, checks its signature, and replaces its own file; the next time your AI app starts it runs the new version. A release that fails the signature check is never installed. Turn it off in the side panel (Settings › "Update the Senda server automatically") or by setting `SENDA_NO_UPDATE=1` in the server's environment. The Claude Desktop bundle (`senda.mcpb`) doesn't update itself; Claude Desktop shows the notice above instead.
 - **"2 browsers are named …".** Give each browser or profile its own name (see above).
 
 ## Tools
@@ -142,7 +146,7 @@ Each approved shortcut tool also shows up as its own tool, named `<adapter>__<to
 - "Never ask" (side panel → Ask me before) skips on-page approvals until Senda suspects prompt injection on a page your AI read. New or changed shortcuts still need your approval. It is not recommended and shows a red badge while on.
 - Pages, emails and chats your AI reads (including other people's messages) are sent to your AI provider by your AI client.
 - Other MCP servers connected to your AI client (such as Slack or email) are outside Senda's protection. Keep client approvals on for tools that send things.
-- The extension talks only to the local server on `127.0.0.1`, except when you or your AI import a shortcut recipe from an HTTPS URL: then it fetches that URL. Details, storage and permissions: [PRIVACY.md](packages/extension/PRIVACY.md).
+- The extension talks only to the local server on `127.0.0.1`, except when you or your AI import a shortcut recipe from an HTTPS URL: then it fetches that URL. The local server contacts GitHub only for the daily update check (see Updates). Details, storage and permissions: [PRIVACY.md](packages/extension/PRIVACY.md).
 
 ## Development
 

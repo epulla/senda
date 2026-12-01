@@ -61,7 +61,8 @@ Before finishing a change, run `pnpm compile && pnpm test`. Run e2e only for the
 - If a new dependency cannot be bundled, stop and ask.
 - Any server change: before release, copy `senda-mcp.mjs` to an empty temp dir and check `node senda-mcp.mjs token`, pairing with the extension, and one tool call.
 - Each AI app starts its own server; the first binds the port and leads, the rest join as peers (no Origin, token required). A peer with a newer `SERVER_VERSION`, or the same version and a later build stamp (`__SENDA_BUILD__`, set by the esbuild build), makes the leader step down and takes the port; an older peer never does. Bump `SERVER_VERSION` with every release.
-- `senda.mcpb` wraps the same file as `server/senda-mcp.mjs`; the bundle adds only `manifest.json` and `icon.png`.
+- `senda.mcpb` wraps the same file as `server/senda-mcp.mjs`; the bundle adds only `manifest.json` and `icon.png`. Its manifest sets `SENDA_NO_UPDATE=1`.
+- `senda-mcp.mjs` updates itself (`src/update.ts`) from `releases/latest` only with a valid `senda-mcp.mjs.sig.json`; keep those asset names.
 - README install steps, the setup page download links and the release asset names stay in sync.
 
 ## Release
@@ -70,7 +71,8 @@ Before finishing a change, run `pnpm compile && pnpm test`. Run e2e only for the
 - Version lives in `packages/extension/package.json` (`version`, also the manifest version), `packages/server/package.json` (`version`) and `packages/server/src/index.ts` (`SERVER_VERSION`). The `.mcpb` manifest takes its version from `packages/server/package.json` when packed.
 - Build assets: `pnpm build && pnpm --filter @senda/extension zip` → `packages/extension/.output/senda-extension-<version>-chrome.zip`; copy `packages/server/dist/index.js` to `senda-mcp.mjs`; `pnpm bundle:mcpb` and copy `packages/server/dist/senda.mcpb`.
 - Before tagging, test the assets from an empty temp dir: unzip and Load unpacked, `node senda-mcp.mjs token`, pair, one tool call; install `senda.mcpb` in Claude Desktop, say "Connect Senda", pair, one tool call.
-- Publish: `git tag v<version> && git push origin v<version>`, then `gh release create v<version> senda-extension-<version>-chrome.zip senda-mcp.mjs senda.mcpb --title "Senda v<version>" --notes-file <notes>` (personal account `epulla`).
+- Sign the server: `node scripts/sign-release.mjs sign <dir>/senda-mcp.mjs` → `<dir>/senda-mcp.mjs.sig.json` (key: `~/.senda-release/signing-key.pem`, Erick's machine only; never commit or print it). Servers refuse updates without a valid signature for the tag's version.
+- Publish: `git tag v<version> && git push origin v<version>`, then `gh release create v<version> senda-extension-<version>-chrome.zip senda-mcp.mjs senda-mcp.mjs.sig.json senda.mcpb --title "Senda v<version>" --notes-file <notes>` (personal account `epulla`).
 - The README Download button points to `releases/latest`; `senda-mcp.mjs` and `senda.mcpb` are linked via `releases/latest/download/<file>` (README and setup page), so keep those names unversioned.
 - Chrome Web Store: `pnpm --filter @senda/extension zip:store` → `packages/extension/.output/senda-extension-<version>-chrome-store.zip` (same build, manifest without `key`; the store rejects it). Upload that zip, never the release zip. Screenshots: `docs/assets/store/screenshots/`. Listing setup line: "Install, then pick your AI app on the setup page." App lists everywhere (setup page, README, store): Patio first, then third-party apps alphabetically; no recommended/preselected app.
 - No store publishing without a separate go.
