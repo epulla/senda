@@ -70,3 +70,16 @@ test('dialog: "accept" answers confirm OK by itself under Never ask, and plain c
   const press = await call(mcp, 'browser_press_key', { key: 'Enter', ref: ref('Drop Ana'), dialog: 'accept' });
   expect(press).toMatchObject({ dialogs: [{ type: 'confirm', answer: 'ok' }] });
 });
+
+test('dialog: "accept" otherwise shows the card, and the user\'s Allow lets them answer the real confirm', async ({ context, mcp, fixtureUrl }) => {
+  const ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
+  const tab = context.pages().find((page) => page.url().endsWith('/site/dialogs.html'))!;
+  const click = call(mcp, 'browser_click', { ref: ref('Fail run'), dialog: 'accept' });
+  const card = tab.locator('senda-approval');
+  await expect(card.getByText('click OK in the browser’s dialog')).toBeVisible();
+  const shown = new Promise<string>((resolve) => tab.once('dialog', (dialog) => (resolve(dialog.message()), void dialog.accept())));
+  await card.getByRole('button', { name: 'Allow', exact: true }).click();
+  expect(await shown).toBe('Are you sure?');
+  expect(await click).not.toHaveProperty('error');
+  await expect(tab).toHaveURL(/sent=1/);
+});

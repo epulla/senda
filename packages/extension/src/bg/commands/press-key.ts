@@ -46,18 +46,20 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         text.approval,
       );
       auto = p.dialog === 'accept' && skipsApproval({ ...settings, url, tainted: !!taint });
-      if (reason) {
+      const handOff = p.dialog === 'accept' && !auto;
+      if (reason || handOff) {
+        const summary = submitting
+          ? text.approval.typeSummary(where, true)
+          : text.approval.clickSummary(targetInfo.label || text.approval.element, where);
         await requestApproval({
           kind: 'generic',
-          summary: submitting
-            ? text.approval.typeSummary(where, true)
-            : text.approval.clickSummary(targetInfo.label || text.approval.element, where),
+          summary: handOff ? `${summary} ${text.approval.confirmDialog}` : summary,
           host,
           url,
           tabId,
           ref: p.ref,
           frame: frame.frame,
-          details: [[text.approval.reasonLabel, reason]],
+          details: reason ? [[text.approval.reasonLabel, reason]] : [],
           source: taint || undefined,
           allowAlways: true,
         });

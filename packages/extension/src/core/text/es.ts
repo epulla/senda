@@ -211,6 +211,7 @@ export const es: Text = {
     inFrame: (frameHost: string, pageHost: string) => `${frameHost} (dentro de ${pageHost})`,
     navigateSummary: (host: string) => `Tu IA quiere abrir ${host}.`,
     element: 'un elemento',
+    confirmDialog: 'La página te pedirá confirmar: haz clic en Aceptar en el cuadro del navegador.',
     reasonLabel: 'Motivo',
     adapterSummary: (tool: string, adapter: string, host: string) =>
       `Tu IA quiere usar ${tool} en ${adapter} (${host}).`,

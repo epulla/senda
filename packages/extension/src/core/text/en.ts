@@ -207,6 +207,7 @@ export const en = {
     inFrame: (frameHost: string, pageHost: string) => `${frameHost} (inside ${pageHost})`,
     navigateSummary: (host: string) => `Your AI wants to open ${host}.`,
     element: 'an element',
+    confirmDialog: 'The page will ask you to confirm: click OK in the browser’s dialog.',
     reasonLabel: 'Reason',
     adapterSummary: (tool: string, adapter: string, host: string) =>
       `Your AI wants to use ${tool} on ${adapter} (${host}).`,

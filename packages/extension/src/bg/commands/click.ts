@@ -34,24 +34,29 @@ export default async function click(p: { ref: string; tabId?: number; dialog?: '
     askBefore: settings.askBefore,
     tainted: !!taint,
   }, text.approval);
-  if (reason) {
+  const auto = p.dialog === 'accept' && skipsApproval({ ...settings, url, tainted: !!taint });
+  // The user's Allow click on the page card gives the page user activation, so the guard lets the real confirm open for them.
+  const handOff = p.dialog === 'accept' && !auto;
+  if (reason || handOff) {
+    const summary = text.approval.clickSummary(label || text.approval.element, frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host);
     await requestApproval({
       kind: 'generic',
-      summary: text.approval.clickSummary(label || text.approval.element, frame.frame ? text.approval.inFrame(host, frame.frame.pageHost) : host),
+      summary: handOff ? `${summary} ${text.approval.confirmDialog}` : summary,
       host,
       url,
       tabId,
       ref: p.ref,
       frame: frame.frame,
-      details: [[text.approval.reasonLabel, reason]],
+      details: reason ? [[text.approval.reasonLabel, reason]] : [],
       source: taint || undefined,
       allowAlways: true,
     });
     await frame.check();
   }
   await bounded(frame.exec({ files: ['/runner.js'] }));
-  const run = () => bounded(frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : '', frame.generation] }), true);
-  const auto = p.dialog === 'accept' && skipsApproval({ ...settings, url, tainted: !!taint });
+  const approvedOrigin = reason || handOff ? new URL(url).origin : '';
+  // A hand-off waits while the user reads and answers the browser's dialog.
+  const run = () => bounded(frame.exec({ func: clickRef, args: [p.ref, approvedOrigin, frame.generation] }), true, handOff ? 60_000 : undefined);
   const [{ result } = {}] = await (auto ? withAccept(tabId, run) : run());
   if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (result === 'STALE') throw replaced(p.ref);
