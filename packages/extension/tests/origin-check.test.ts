@@ -60,7 +60,7 @@ it('allows same-origin navigation to another path', async () => {
     return 'allow';
   });
   await expect((await import('../src/bg/commands/click')).default({ ref: '1', tabId: 5 })).resolves.toMatchObject({ tabId: 5 });
-  expect(execute).toHaveBeenCalledWith(expect.objectContaining({ func: expect.objectContaining({ name: 'clickRef' }), args: ['1', 'https://example.com', expect.any(String)] }));
+  expect(execute).toHaveBeenCalledWith(expect.objectContaining({ func: expect.objectContaining({ name: 'clickRef' }), args: ['1', 'https://example.com', expect.any(String), false] }));
 });
 
 it('never treats two opaque ("null") origins as the same site', async () => {

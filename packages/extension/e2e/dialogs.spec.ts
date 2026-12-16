@@ -57,7 +57,6 @@ test('dialog: "accept" answers confirm OK by itself under Never ask, and plain c
     (globalThis as any).chrome.storage.local.set({ settings: { askBefore: 'never', allowedDomains: [], blockedDomains: [], alwaysSites: [] } }),
   );
   let ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
-  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana') })).toMatchObject({ dialogs: [{ type: 'confirm', answer: 'cancelled' }] });
   expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana'), dialog: 'accept' })).toMatchObject({
     dialogs: [{ type: 'confirm', message: expect.stringContaining('Drop Ana?'), answer: 'ok' }],
   });

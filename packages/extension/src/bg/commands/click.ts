@@ -1,7 +1,7 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
 import { originChanged, refNotFound, replaced, resolveRef, target } from './shared';
-import { bounded, withAccept } from '../dialogs';
+import { bounded } from '../dialogs';
 import { needsApproval, skipsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
@@ -54,10 +54,13 @@ export default async function click(p: { ref: string; tabId?: number; dialog?: '
     await frame.check();
   }
   await bounded(frame.exec({ files: ['/runner.js'] }));
-  const approvedOrigin = reason || handOff ? new URL(url).origin : '';
+  const approvedOrigin = reason || handOff || auto ? new URL(url).origin : '';
   // A hand-off waits while the user reads and answers the browser's dialog.
-  const run = () => bounded(frame.exec({ func: clickRef, args: [p.ref, approvedOrigin, frame.generation] }), true, handOff ? 60_000 : undefined);
-  const [{ result } = {}] = await (auto ? withAccept(tabId, run) : run());
+  const [{ result } = {}] = await bounded(
+    frame.exec({ func: clickRef, args: [p.ref, approvedOrigin, frame.generation, auto] }),
+    true,
+    handOff ? 60_000 : undefined,
+  );
   if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (result === 'STALE') throw replaced(p.ref);
   if (!result) throw refNotFound(p.ref);

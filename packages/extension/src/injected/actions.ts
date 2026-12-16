@@ -4,13 +4,19 @@ import type { FoundRef } from './snapshot';
 // origin: the site the user approved; the action is skipped if this document is now another site. Opaque origins all
 // serialize to "null", so "null" never counts as the same site.
 // generation: the ref numbering published with the map the ref was resolved from; if the page now has another, the ref is stale.
-export function clickRef(ref: string, origin?: string, generation?: string | null): { reResolved?: true } | 'ORIGIN_CHANGED' | 'STALE' | null {
+export function clickRef(ref: string, origin?: string, generation?: string | null, accept = false): { reResolved?: true } | 'ORIGIN_CHANGED' | 'STALE' | null {
   if (origin && (self.origin !== origin || origin === 'null')) return 'ORIGIN_CHANGED';
   if (generation != null && ((globalThis as any).__sendaIssued?.generation ?? '') !== generation) return 'STALE';
   const { el, reResolved } = ((globalThis as any).__sendaFindRef?.(ref) ?? { el: null }) as FoundRef;
   if (!el) return null;
   (globalThis as any).__sendaInput.markAction(el);
-  (globalThis as any).__sendaInput.realClick(el);
+  // The page's handlers run inside realClick, so only a confirm this click opens right away gets OK.
+  if (accept) dispatchEvent(new CustomEvent('senda:accept-dialogs', { detail: true }));
+  try {
+    (globalThis as any).__sendaInput.realClick(el);
+  } finally {
+    if (accept) dispatchEvent(new CustomEvent('senda:accept-dialogs', { detail: false }));
+  }
   return reResolved ? { reResolved } : {};
 }
 export function probeKeyTarget(marker: string, ref?: string, generation?: string) {
@@ -52,7 +58,7 @@ export function probeKeyTarget(marker: string, ref?: string, generation?: string
     reResolved,
   };
 }
-export function pressKeyRef(key: string, marker: string, origin?: string, generation?: string | null): string {
+export function pressKeyRef(key: string, marker: string, origin?: string, generation?: string | null, accept = false): string {
   const targets = ((globalThis as any).__sendaKeyTargets ?? {}) as Record<string, HTMLElement>;
   const marked = targets[marker];
   delete targets[marker];
@@ -76,7 +82,12 @@ export function pressKeyRef(key: string, marker: string, origin?: string, genera
     return 'FOCUS_MOVED';
   }
   (globalThis as any).__sendaInput.markAction(marked);
-  return (globalThis as any).__sendaInput.pressKeyAction(key);
+  if (accept) dispatchEvent(new CustomEvent('senda:accept-dialogs', { detail: true }));
+  try {
+    return (globalThis as any).__sendaInput.pressKeyAction(key);
+  } finally {
+    if (accept) dispatchEvent(new CustomEvent('senda:accept-dialogs', { detail: false }));
+  }
 }
 export async function typeRef(
   ref: string,

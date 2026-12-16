@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeAll, expect, it } from 'vitest';
-import { acceptDialogs, installDialogGuard, restoreDialogs, takeDialogs } from '../src/injected/dialogs';
+import { installDialogGuard, restoreDialogs, takeDialogs } from '../src/injected/dialogs';
 
 // Stands in for the real dialog, where the user clicks OK.
 window.confirm = () => true;
@@ -18,6 +18,8 @@ it('answers alert OK and cancels confirm and prompt, recording each once', () =>
   ]);
   expect(takeDialogs()).toEqual([]);
 });
+
+const acceptDialogs = (on: boolean) => dispatchEvent(new CustomEvent('senda:accept-dialogs', { detail: on }));
 
 it('answers confirm OK only while accepting, and still cancels prompt', () => {
   acceptDialogs(true);

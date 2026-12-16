@@ -15,7 +15,6 @@ export function installDialogGuard(): void {
   const record = (type: DialogRecord['type'], message: unknown, answer: DialogRecord['answer']) =>
     void (records.length < 20 && records.push({ type, message: String(message ?? '').slice(0, 2000), answer }));
   const byUser = () => !!(navigator as any).userActivation?.isActive;
-  // On only while Senda runs an action the user allowed to answer OK. The page can flip it too, but only for its own dialogs.
   let accepting = false;
   const ours = {
     alert: (message?: unknown) => {
@@ -35,7 +34,6 @@ export function installDialogGuard(): void {
   };
   const guard = Object.freeze({
     install: () => Object.assign(w, ours),
-    accept: (on: boolean) => void (accepting = on),
     take: () => records.splice(0),
     // Gives the browser its own dialogs back, unless the page replaced them since.
     restore: () => {
@@ -47,15 +45,14 @@ export function installDialogGuard(): void {
   } catch {
     return;
   }
+  // Senda's runner turns this on only around the one click or key press the user's settings let answer OK, in this document.
+  // The page can send it too, but only for its own dialogs, which it could skip asking anyway.
+  w.addEventListener('senda:accept-dialogs', (event: Event) => void (accepting = (event as CustomEvent).detail === true));
   guard.install();
 }
 
 export function takeDialogs(): DialogRecord[] {
   return (window as any)[Symbol.for('senda.dialogs')]?.take() ?? [];
-}
-
-export function acceptDialogs(on: boolean): void {
-  (window as any)[Symbol.for('senda.dialogs')]?.accept?.(on);
 }
 
 export function restoreDialogs(): void {

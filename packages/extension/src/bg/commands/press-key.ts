@@ -2,7 +2,6 @@ import { ErrorCode } from '@senda/protocol';
 import { dropKeyTarget, pressKeyRef, probeKeyTarget } from '../../injected/actions';
 import { CommandError, originChanged, refNotFound, replaced, resolveRef, target } from './shared';
 import { needsApproval, skipsApproval } from '../../core/approvals';
-import { withAccept } from '../dialogs';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
 import { bgText } from '../text';
@@ -46,6 +45,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         text.approval,
       );
       auto = p.dialog === 'accept' && skipsApproval({ ...settings, url, tainted: !!taint });
+      if (auto) approvedOrigin = new URL(url).origin;
       const handOff = p.dialog === 'accept' && !auto;
       if (reason || handOff) {
         const summary = submitting
@@ -68,9 +68,10 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
       }
     }
     await frame.exec({ files: ['/runner.js'] });
-    const press = () =>
-      frame.exec({ func: pressKeyRef, args: [p.key, marker, approvedOrigin, p.ref === undefined ? null : frame.generation] });
-    const [{ result } = {}] = await (auto ? withAccept(tabId, press) : press());
+    const [{ result } = {}] = await frame.exec({
+      func: pressKeyRef,
+      args: [p.key, marker, approvedOrigin, p.ref === undefined ? null : frame.generation, auto],
+    });
     if (result === 'ORIGIN_CHANGED') throw originChanged();
     if (result === 'STALE') throw replaced(p.ref ?? p.key);
     if (result === 'FOCUS_MOVED')
