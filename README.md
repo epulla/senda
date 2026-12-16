@@ -123,7 +123,7 @@ The server listens on `127.0.0.1:18765` (set `SENDA_PORT` to change it) and keep
 | `browser_navigate` | Open a URL. |
 | `browser_snapshot` | Read the page (or one element) as text with element refs, including inside iframes. |
 | `browser_click` / `browser_type` | Click an element or type into a field by ref. |
-| Page dialogs | In agent tabs Senda answers alert/confirm/prompt with OK/Cancel and reports them; to say yes, click it yourself. One Senda can't catch stops the command with `PAGE_DIALOG`. |
+| Page dialogs | In agent tabs Senda answers alert with OK and confirm/prompt with Cancel, and reports them. When the AI asks to accept a confirm (`dialog: "accept"`), Senda clicks OK itself if your settings let that click run without asking (Never ask, or a site you always allow); otherwise you get a card on the page, and after you click Allow there the browser's own dialog opens for you to answer. Allow in the side panel can't open it, so the confirm stays cancelled; neither can a click inside another site's frame, and dialogs that open after the click finishes are still cancelled. One Senda can't catch stops the command with `PAGE_DIALOG`. |
 | `browser_select` | Pick a dropdown option by value or label (`browser_type` on a dropdown does the same). |
 | `browser_press_key` | Press a key; returns focused element. |
 | `browser_scroll` | Scroll the page. |
