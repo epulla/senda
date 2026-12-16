@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { beforeAll, expect, it } from 'vitest';
-import { installDialogGuard, restoreDialogs, takeDialogs } from '../src/injected/dialogs';
+import { acceptDialogs, installDialogGuard, restoreDialogs, takeDialogs } from '../src/injected/dialogs';
 
+// Stands in for the real dialog, where the user clicks OK.
+window.confirm = () => true;
 const native = window.confirm;
 beforeAll(() => installDialogGuard());
 
@@ -15,6 +17,22 @@ it('answers alert OK and cancels confirm and prompt, recording each once', () =>
     { type: 'prompt', message: 'Your name?', answer: 'cancelled' },
   ]);
   expect(takeDialogs()).toEqual([]);
+});
+
+it('answers confirm OK only while accepting, and still cancels prompt', () => {
+  acceptDialogs(true);
+  expect(window.confirm('Fail run?')).toBe(true);
+  expect(window.prompt('Why?')).toBeNull();
+  acceptDialogs(false);
+  expect(window.confirm('Again?')).toBe(false);
+  expect(takeDialogs().map((r) => r.answer)).toEqual(['ok', 'cancelled', 'cancelled']);
+});
+
+it('opens the real confirm with user activation and records the user\'s answer', () => {
+  Object.defineProperty(navigator, 'userActivation', { value: { isActive: true }, configurable: true });
+  expect(window.confirm('Fail run?')).toBe(true);
+  delete (navigator as any).userActivation;
+  expect(takeDialogs()).toEqual([{ type: 'confirm', message: 'Fail run?', answer: 'ok' }]);
 });
 
 it('keeps at most 20 records of 2000 characters', () => {
