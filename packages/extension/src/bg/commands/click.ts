@@ -1,12 +1,12 @@
 import { clickRef } from '../../injected/actions';
 import type { FoundRef } from '../../injected/snapshot';
 import { originChanged, refNotFound, replaced, resolveRef, target } from './shared';
-import { bounded } from '../dialogs';
-import { needsApproval } from '../../core/approvals';
+import { bounded, withAccept } from '../dialogs';
+import { needsApproval, skipsApproval } from '../../core/approvals';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
 import { bgText } from '../text';
-export default async function click(p: { ref: string; tabId?: number }) {
+export default async function click(p: { ref: string; tabId?: number; dialog?: 'accept' }) {
   const tabId = await target(p.tabId);
   const frame = await resolveRef(tabId, p.ref);
   const url = frame.url;
@@ -50,7 +50,9 @@ export default async function click(p: { ref: string; tabId?: number }) {
     await frame.check();
   }
   await bounded(frame.exec({ files: ['/runner.js'] }));
-  const [{ result } = {}] = await bounded(frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : '', frame.generation] }), true);
+  const run = () => bounded(frame.exec({ func: clickRef, args: [p.ref, reason ? new URL(url).origin : '', frame.generation] }), true);
+  const auto = p.dialog === 'accept' && skipsApproval({ ...settings, url, tainted: !!taint });
+  const [{ result } = {}] = await (auto ? withAccept(tabId, run) : run());
   if (result === 'ORIGIN_CHANGED') throw originChanged();
   if (result === 'STALE') throw replaced(p.ref);
   if (!result) throw refNotFound(p.ref);

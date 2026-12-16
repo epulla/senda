@@ -2,6 +2,17 @@ import { isSensitiveLabel } from './sensitive';
 import { en } from './text/en';
 import type { Text } from './i18n';
 
+// Settings that let an action run without asking: "Never ask" or an always-allowed site, unless the AI read something risky.
+export function skipsApproval(input: { url: string; alwaysSites: string[]; askBefore: string; tainted: boolean }): boolean {
+  if (input.tainted) return false;
+  if (input.askBefore === 'never') return true;
+  let host = '';
+  try {
+    host = new URL(input.url).host;
+  } catch {}
+  return input.alwaysSites.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
 export function needsApproval(input: {
   action: 'click' | 'type' | 'upload' | 'navigate' | 'read';
   label?: string;
@@ -18,8 +29,7 @@ export function needsApproval(input: {
     host = new URL(input.url).host;
   } catch {}
   const includes = (list: string[]) => list.some((d) => host === d || host.endsWith(`.${d}`));
-  if (input.askBefore === 'never' && !input.tainted) return null;
-  if (!input.tainted && includes(input.alwaysSites)) return null;
+  if (skipsApproval(input)) return null;
   const askBefore = input.askBefore === 'never' ? 'destructive' : input.askBefore;
   if (askBefore === 'everything') return t.reasons.everything;
   if (input.action === 'click' && input.label && isSensitiveLabel(input.label))

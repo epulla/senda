@@ -51,3 +51,22 @@ test('a dialog the guard cannot catch stops the click with PAGE_DIALOG, and the 
   await (await held).accept();
   expect((await call(mcp, 'browser_snapshot')).snapshot).toContain('p: kept yes');
 });
+
+test('dialog: "accept" answers confirm OK by itself under Never ask, and plain clicks still cancel', async ({ context, mcp, fixtureUrl }) => {
+  await context.serviceWorkers()[0]!.evaluate(() =>
+    (globalThis as any).chrome.storage.local.set({ settings: { askBefore: 'never', allowedDomains: [], blockedDomains: [], alwaysSites: [] } }),
+  );
+  let ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
+  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana') })).toMatchObject({ dialogs: [{ type: 'confirm', answer: 'cancelled' }] });
+  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana'), dialog: 'accept' })).toMatchObject({
+    dialogs: [{ type: 'confirm', message: expect.stringContaining('Drop Ana?'), answer: 'ok' }],
+  });
+  expect(await call(mcp, 'browser_click', { ref: ref('Rename'), dialog: 'accept' })).toMatchObject({ dialogs: [{ type: 'prompt', answer: 'cancelled' }] });
+  expect(await call(mcp, 'browser_click', { ref: ref('Drop Ana') })).toMatchObject({ dialogs: [{ type: 'confirm', answer: 'cancelled' }] });
+  await call(mcp, 'browser_click', { ref: ref('Fail run'), dialog: 'accept' });
+  const tab = context.pages().find((page) => page.url().includes('/site/dialogs.html'))!;
+  await expect(tab).toHaveURL(/sent=1/);
+  ref = await open(mcp, `${fixtureUrl}/site/dialogs.html`);
+  const press = await call(mcp, 'browser_press_key', { key: 'Enter', ref: ref('Drop Ana'), dialog: 'accept' });
+  expect(press).toMatchObject({ dialogs: [{ type: 'confirm', answer: 'ok' }] });
+});

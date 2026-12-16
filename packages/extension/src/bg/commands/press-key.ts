@@ -1,12 +1,13 @@
 import { ErrorCode } from '@senda/protocol';
 import { dropKeyTarget, pressKeyRef, probeKeyTarget } from '../../injected/actions';
 import { CommandError, originChanged, refNotFound, replaced, resolveRef, target } from './shared';
-import { needsApproval } from '../../core/approvals';
+import { needsApproval, skipsApproval } from '../../core/approvals';
+import { withAccept } from '../dialogs';
 import { requestApproval, riskSource } from '../approvals';
 import { settingsItem, visitedHostsItem } from '../state';
 import { bgText } from '../text';
 
-export default async function pressKey(p: { key: string; ref?: string; tabId?: number }) {
+export default async function pressKey(p: { key: string; ref?: string; tabId?: number; dialog?: 'accept' }) {
   const tabId = await target(p.tabId);
   // Without a ref the key goes to the top page, which passes it on to a focused frame.
   const frame = await resolveRef(tabId, p.ref ?? '0');
@@ -24,6 +25,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
   try {
     const submitting = p.key === 'Enter' && targetInfo.formField;
     let approvedOrigin = '';
+    let auto = false;
     if (p.key === 'Enter' || p.key === 'Space') {
       const settings = await settingsItem.getValue();
       const text = await bgText();
@@ -43,6 +45,7 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
         },
         text.approval,
       );
+      auto = p.dialog === 'accept' && skipsApproval({ ...settings, url, tainted: !!taint });
       if (reason) {
         await requestApproval({
           kind: 'generic',
@@ -63,10 +66,9 @@ export default async function pressKey(p: { key: string; ref?: string; tabId?: n
       }
     }
     await frame.exec({ files: ['/runner.js'] });
-    const [{ result } = {}] = await frame.exec({
-      func: pressKeyRef,
-      args: [p.key, marker, approvedOrigin, p.ref === undefined ? null : frame.generation],
-    });
+    const press = () =>
+      frame.exec({ func: pressKeyRef, args: [p.key, marker, approvedOrigin, p.ref === undefined ? null : frame.generation] });
+    const [{ result } = {}] = await (auto ? withAccept(tabId, press) : press());
     if (result === 'ORIGIN_CHANGED') throw originChanged();
     if (result === 'STALE') throw replaced(p.ref ?? p.key);
     if (result === 'FOCUS_MOVED')

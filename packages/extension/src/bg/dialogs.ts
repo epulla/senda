@@ -1,5 +1,5 @@
 import { ErrorCode } from '@senda/protocol';
-import { installDialogGuard, restoreDialogs, takeDialogs, type DialogRecord } from '../injected/dialogs';
+import { acceptDialogs, installDialogGuard, restoreDialogs, takeDialogs, type DialogRecord } from '../injected/dialogs';
 import { wrapExternal } from '../core/snapshot-format';
 import { isAgentTab } from './agent-tabs';
 import { CommandError } from './commands/shared';
@@ -13,10 +13,10 @@ export const pageDialog = (acted = false) =>
       : 'The page is showing a browser dialog (alert, confirm or prompt) that Senda could not answer. Ask the user to answer it in the browser, then try again.',
   );
 // Runs in the page's own world. A native dialog that is already open blocks the page, so it gives up after 1 s.
-function inPage<T>(tabId: number, func: () => T) {
+function inPage<T, A extends unknown[] = []>(tabId: number, func: (...args: A) => T, args?: A) {
   return Promise.race([
     browser.scripting
-      .executeScript({ target: { tabId }, world: 'MAIN', func } as any)
+      .executeScript({ target: { tabId }, world: 'MAIN', func, args: args ?? [] } as any)
       .then(([first]: any[] = []) => first?.result as T | undefined, () => undefined),
     new Promise<typeof TIMEOUT>((resolve) => setTimeout(resolve, 1000, TIMEOUT)),
   ]);
@@ -24,6 +24,15 @@ function inPage<T>(tabId: number, func: () => T) {
 // Throws PAGE_DIALOG when the page is stuck on a native dialog (opened before the guard, or through a kept reference).
 export async function guardTab(tabId: number): Promise<void> {
   if ((await inPage(tabId, installDialogGuard)) === TIMEOUT) throw pageDialog();
+}
+// Answers the page's confirm dialogs OK while work runs; only for actions the user's settings let run without asking.
+export async function withAccept<T>(tabId: number, work: () => Promise<T>): Promise<T> {
+  await inPage(tabId, acceptDialogs, [true]);
+  try {
+    return await work();
+  } finally {
+    await inPage(tabId, acceptDialogs, [false]);
+  }
 }
 // Bounds an injected step that a native dialog can block.
 export const bounded = <T>(work: Promise<T>, acted = false, ms = 5000) =>

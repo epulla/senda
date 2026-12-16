@@ -4,5 +4,6 @@
 <button onclick="out.textContent = 'name: ' + prompt('Your name?', 'Ana')">Rename</button>
 <button onclick="setTimeout(() => (out.textContent = confirm('Later?') ? 'later yes' : 'later no'), 300)">Later</button>
 <button onclick="out.textContent = keptConfirm('Kept?') ? 'kept yes' : 'kept no'">Kept native</button>
+<form action="dialogs.html" onsubmit="return confirm('Are you sure?')"><input type="hidden" name="sent" value="1"><button>Fail run</button></form>
 <p id="out">idle</p>
 <script>const keptConfirm = window.confirm.bind(window);</script>
